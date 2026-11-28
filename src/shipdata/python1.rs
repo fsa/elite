@@ -73,4 +73,5 @@ pub(super) static SHIP_D_PYTHON1: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -112, flags: 0x3f },
     ],
     face_styles: &[],
+    edge_styles: &[],
 };

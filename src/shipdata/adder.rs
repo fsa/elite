@@ -87,4 +87,5 @@ pub(super) static SHIP_D_ADDER: Ship = Ship {
         Face { nx: 0, ny: 39, nz: 10, flags: 0x1f },
     ],
     face_styles: &[(13, FaceStyle::Color(0xFF20_2E3A))],
+    edge_styles: &[],
 };

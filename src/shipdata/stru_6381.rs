@@ -4,7 +4,7 @@
 //! обозначена как `targon6` — усиленный таргон (Thargoid). Подпись
 //! `Thargoid Heavy` для витрины задана локально, в ROM имени нет.
 
-use super::{Edge, Face, Ship, Stats, Vertex};
+use super::{Edge, EdgeStyle, Face, Ship, Stats, Vertex};
 
 pub(super) static SHIP_STRU_6381: Ship = Ship {
     name: "stru_6381",
@@ -66,4 +66,6 @@ pub(super) static SHIP_STRU_6381: Ship = Ship {
         Face { nx: -32, ny: 0, nz: 0, flags: 0x9e },
     ],
     face_styles: &[],
+    // Единственная декоративная линия на задней грани (`x = -24`): 13..12.
+    edge_styles: &[(18, EdgeStyle::ThargoidPulse)],
 };

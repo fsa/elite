@@ -106,4 +106,5 @@ pub(super) static SHIP_STRU_6398: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -40, flags: 0x3f },
     ],
     face_styles: &[(9, FaceStyle::EngineGlow), (10, FaceStyle::EngineGlow)],
+    edge_styles: &[],
 };

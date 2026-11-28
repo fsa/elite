@@ -84,4 +84,5 @@ pub(super) static SHIP_D_KRAIT: Ship = Ship {
         (8, FaceStyle::Color(0xFF34_281C)),
         (9, FaceStyle::Color(0xFF34_281C)),
     ],
+    edge_styles: &[],
 };

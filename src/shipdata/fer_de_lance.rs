@@ -90,4 +90,5 @@ pub(super) static SHIP_D_FERDELANCE: Ship = Ship {
         (11, FaceStyle::Color(0xFF20_2E3A)),
         (12, FaceStyle::Color(0xFF34_281C)),
     ],
+    edge_styles: &[],
 };

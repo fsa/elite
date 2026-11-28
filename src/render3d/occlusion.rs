@@ -163,6 +163,22 @@ pub(crate) fn line_hidden(
     b: (f32, f32, f32),
     color: u32,
 ) {
+    line_hidden_width(frame, occl, scr, a, b, color, 1);
+}
+
+/// Отрезок заданной толщины: вокруг каждого видимого образца ставится
+/// квадрат `(2*radius + 1)²`. Проверка скрытости идёт по центру образца, как
+/// и у обычной линии, поэтому толщина не меняет видимость ребра.
+pub(crate) fn line_hidden_width(
+    frame: &mut Frame,
+    occl: &[Occluder],
+    scr: &[(f32, f32, f32)],
+    a: (f32, f32, f32),
+    b: (f32, f32, f32),
+    color: u32,
+    width: i32,
+) {
+    let radius = (width - 1).max(0) / 2;
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let n = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
     for i in 0..=n {
@@ -173,8 +189,15 @@ pub(crate) fn line_hidden(
         let hidden = occl
             .iter()
             .any(|o| o.covers(scr, x, y) && o.plane_invz(x, y) > invz * (1.0 + DEPTH_EPS));
-        if !hidden {
-            frame.plot(x.round() as i32, y.round() as i32, color);
+        if hidden {
+            continue;
+        }
+        let px = x.round() as i32;
+        let py = y.round() as i32;
+        for oy in -radius..=radius {
+            for ox in -radius..=radius {
+                frame.plot(px + ox, py + oy, color);
+            }
         }
     }
 }

@@ -67,4 +67,5 @@ pub(super) static SHIP_D_ASTEROID1: Ship = Ship {
         Face { nx: 47, ny: 94, nz: -63, flags: 0x3f },
     ],
     face_styles: &[],
+    edge_styles: &[],
 };

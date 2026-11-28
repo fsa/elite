@@ -1349,6 +1349,7 @@ fn cube_ship() -> &'static Ship {
         edges: &EDGES,
         faces: &FACES,
         face_styles: &[],
+        edge_styles: &[],
         stats: unsafe { std::mem::zeroed() },
     };
     &SHIP

@@ -1,12 +1,13 @@
 //! Тесты заливки граней: стили и порядок перекрытия.
 
 use crate::display::Frame;
-use crate::shipdata::{self, Edge, Face, FaceStyle, Ship, Vertex};
+use crate::shipdata::{self, Edge, EdgeStyle, Face, FaceStyle, Ship, Vertex};
 
 use super::faces::{engine_core_color, face_color};
 use super::{
-    FLAME_COLOR, Rotation, SHIP_COLOR, SHIP_FACE_COLOR, SHIP_TINT_COUNT, Screen, ShipTint,
-    draw_ship_tinted, draw_ship_tinted_with_engine,
+    FLAME_COLOR, Rotation, SHIP_COLOR, SHIP_FACE_COLOR, SHIP_TINT_COUNT, THARGOID_PULSE_PERIOD,
+    Screen, ShipTint, draw_ship_tinted, draw_ship_tinted_with_engine, line_hidden_width,
+    thargoid_pulse_color, thargoid_pulse_phase_at,
 };
 
 /// Вход в станцию — чёрная поверхность, а не дыра, сквозь которую виден фон.
@@ -490,6 +491,7 @@ fn nearer_face_color_wins_over_farther_one() {
         edges: &EDGES,
         faces: &FACES,
         face_styles: &[(0, FaceStyle::Color(NEAR))],
+        edge_styles: &[],
     };
 
     let mut f = Frame::new(200, 200);
@@ -614,4 +616,124 @@ fn tint_does_not_touch_engines() {
         face_color(FaceStyle::EngineGlow, None, 0.7),
         "сияние двигателя не красится"
     );
+}
+
+/// Две линии `d_Targon` и одна `stru_6381` — единственные декоративные рёбра.
+#[test]
+fn thargoid_decorative_edges_are_marked() {
+    let targon = shipdata::find("d_Targon").expect("модель таргоида не найдена");
+    assert_eq!(targon.edge_style(24), EdgeStyle::ThargoidPulse);
+    assert_eq!(targon.edge_style(25), EdgeStyle::ThargoidPulse);
+    assert_eq!(
+        targon.edge_style(0),
+        EdgeStyle::Normal,
+        "обычный каркас не тронут"
+    );
+
+    let heavy = shipdata::find("stru_6381").expect("модель тяжёлого таргоида не найдена");
+    assert_eq!(heavy.edge_style(18), EdgeStyle::ThargoidPulse);
+    assert_eq!(
+        heavy.edge_style(17),
+        EdgeStyle::Normal,
+        "обычный каркас не тронут"
+    );
+
+    let thargon = shipdata::find("dTargletH").expect("модель тарглета не найдена");
+    assert!(
+        thargon.edge_styles.is_empty(),
+        "у тарглета нет декоративных линий"
+    );
+}
+
+/// Пульсация — плавный красный цикл заданной длительности, от яркого до
+/// тёмного, но различимого на фоне корпуса.
+#[test]
+fn thargoid_pulse_is_red_and_periodic() {
+    let channels = |c: u32| ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+    let bright = thargoid_pulse_color(thargoid_pulse_phase_at(0.0));
+    let dark = thargoid_pulse_color(thargoid_pulse_phase_at(THARGOID_PULSE_PERIOD / 2.0));
+    let next_bright = thargoid_pulse_color(thargoid_pulse_phase_at(THARGOID_PULSE_PERIOD));
+
+    assert_eq!(bright >> 24, 0xFF, "альфа не должна меняться");
+    let (r, g, b) = channels(bright);
+    assert!(
+        r > 200 && r > g + 100 && r > b + 100,
+        "яркая фаза должна быть красной: {bright:08X}"
+    );
+    let (r, g, b) = channels(dark);
+    assert!(
+        (80..=96).contains(&r) && g <= 12 && b <= 10,
+        "тёмная фаза должна оставаться видимой на корпусе: {dark:08X}"
+    );
+    assert!(
+        r > ((SHIP_FACE_COLOR >> 16) & 0xFF) + 20,
+        "минимум должен быть светлее красного канала корпуса"
+    );
+    assert_eq!(
+        bright, next_bright,
+        "полный цикл должен длиться 0,75 секунды"
+    );
+}
+
+/// Толстая линия занимает три пикселя в поперечнике, а не один.
+#[test]
+fn pulse_line_is_three_pixels_wide() {
+    const COLOR: u32 = 0xFF59_0907;
+    let mut f = Frame::new(12, 12);
+    f.clear(0xFF00_0000);
+    let scr = [(6.0f32, 6.0f32, 0.01f32); 1];
+    line_hidden_width(&mut f, &[], &scr, scr[0], scr[0], COLOR, 3);
+
+    for y in 5..=7 {
+        for x in 5..=7 {
+            assert_eq!(
+                f.pixels()[y * 12 + x],
+                COLOR,
+                "пиксель ({x},{y}) должен входить в толстую линию"
+            );
+        }
+    }
+    assert_eq!(
+        f.pixels()[4 * 12 + 4],
+        0xFF00_0000,
+        "линия не должна быть шире трёх пикселей"
+    );
+}
+
+/// Задняя грань таргоидов показывает декоративные линии красными даже на
+/// тёмной фазе: обычные рёбра белые, а заливка корпуса синее красного.
+#[test]
+fn thargoid_lines_are_drawn_red() {
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    let rot = Rotation::axis_angle([0.0, 1.0, 0.0], -std::f32::consts::FRAC_PI_2);
+    let red_pixels = |name: &str| {
+        let ship = shipdata::find(name).expect("модель таргоида не найдена");
+        let mut f = Frame::new(400, 400);
+        f.clear(0xFF00_00FF); // синий фон: красная линия на нём заметна
+        draw_ship_tinted(
+            &mut f,
+            ship,
+            &rot,
+            [0.0, 0.0, 512.0],
+            &screen,
+            SHIP_COLOR,
+            None,
+        );
+        f.pixels()
+            .iter()
+            .filter(|&&c| {
+                let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+                r > 5 && r > g + 5 && r > b + 5
+            })
+            .count()
+    };
+
+    assert!(red_pixels("d_Targon") > 0, "две линии не отрисовались");
+    assert!(red_pixels("stru_6381") > 0, "одна линия не отрисовалась");
 }

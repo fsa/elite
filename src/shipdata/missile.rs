@@ -108,4 +108,5 @@ pub(super) static SHIP_D_MISSILE: Ship = Ship {
         Face { nx: -32, ny: -32, nz: 0, flags: 0xdf },
     ],
     face_styles: &[],
+    edge_styles: &[],
 };

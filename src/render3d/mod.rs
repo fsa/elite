@@ -7,10 +7,13 @@
 //! них рисуются ярко-белые рёбра, а линии, закрытые передними гранями, вырезаются.
 //! Грань может задать свой стиль ([`crate::shipdata::FaceStyle`]): выделенный
 //! цвет или эффект; перед заливкой грани сортируются от дальней к ближней,
-//! чтобы выделенная поверхность перекрывала корпус позади неё.
+//! чтобы выделенная поверхность перекрывала корпус позади неё. Ребро тоже
+//! может задать свой стиль ([`crate::shipdata::EdgeStyle`]): декоративные
+//! линии таргоидов пульсируют красным и рисуются толще обычного каркаса.
 //!
 //! По желанию на весь корабль накладывается небольшой оттенок ([`ShipTint`]):
-//! он меняет рёбра и все грани, но не трогает двигатели (`Flame`, `EngineGlow`).
+//! он меняет рёбра и все грани, но не трогает двигатели (`Flame`, `EngineGlow`)
+//! и пульсирующие линии таргоидов.
 //!
 //! Модуль используется и нативной заставкой (`src/splash.rs`), и нативным
 //! движком полёта (`src/flight.rs`): заставка задаёт свою калибровку масштаба
@@ -21,7 +24,7 @@
 //! экрана (камера смотрит вдоль +Z), строка экрана растёт вниз.
 
 use crate::display::Frame;
-use crate::shipdata::{FaceStyle, Ship};
+use crate::shipdata::{EdgeStyle, FaceStyle, Ship};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -32,7 +35,7 @@ mod tests;
 
 use faces::{face_shapes, fill_faces};
 use occlusion::{NEAR, occluders};
-pub(crate) use occlusion::line_hidden;
+pub(crate) use occlusion::{line_hidden, line_hidden_width};
 
 /// Цвет рёбер корабля — ярко-белый.
 pub const SHIP_COLOR: u32 = 0xFFFF_FFFF;
@@ -128,6 +131,38 @@ pub const ENGINE_IDLE: f32 = 0.5;
 fn engine_glow_phase() -> f32 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f32() * ENGINE_GLOW_SPEED
+}
+
+/// Полный цикл пульсации декоративных линий таргоидов, секунд.
+pub(crate) const THARGOID_PULSE_PERIOD: f32 = 0.75;
+
+/// Наименьшая яркость линии: тёмный, но заметный красный поверх корпуса.
+const THARGOID_PULSE_MIN: f32 = 0.35;
+
+/// Толщина пульсирующих линий в пикселях кадра: обычный каркас остаётся
+/// однопиксельным, а декоративные линии читаются заметнее.
+const THARGOID_PULSE_WIDTH: i32 = 3;
+
+/// Фаза пульсации по времени в секундах. Полный оборот — один период.
+pub(crate) fn thargoid_pulse_phase_at(seconds: f32) -> f32 {
+    seconds * std::f32::consts::TAU / THARGOID_PULSE_PERIOD
+}
+
+/// Фаза идёт от настенных часов, а не от кадров Z80: мигание не зависит от
+/// FPS и продолжается в паузе, как и у сияния двигателя.
+fn thargoid_pulse_phase() -> f32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    thargoid_pulse_phase_at(START.get_or_init(Instant::now).elapsed().as_secs_f32())
+}
+
+/// Цвет пульсирующей линии: яркий красный сменяется тёмным, но различимым на
+/// корпусе (минимум около `0xFF59_0907`).
+pub(crate) fn thargoid_pulse_color(phase: f32) -> u32 {
+    let level = THARGOID_PULSE_MIN + (1.0 - THARGOID_PULSE_MIN) * (0.5 + 0.5 * phase.cos());
+    let red = (255.0 * level) as u32;
+    let green = (28.0 * level) as u32;
+    let blue = (20.0 * level) as u32;
+    0xFF00_0000 | (red << 16) | (green << 8) | blue
 }
 
 /// Радиус, в который должна вписываться модель на заставке (в «пикселях ZX»).
@@ -366,7 +401,10 @@ pub fn draw_ship_tinted_with_engine(
     fill_faces(frame, &shapes, &scr, glow_phase, tint, engine);
     let occl = occluders(&shapes);
     let edge_color = tint.map_or(color, |t| t.apply(color));
-    for e in ship.edges {
+    // Все линии одного кадра пульсируют синхронно; оттенок корпуса на них
+    // не действует, как и на двигатели.
+    let pulse_color = thargoid_pulse_color(thargoid_pulse_phase());
+    for (ei, e) in ship.edges.iter().enumerate() {
         let (a, b) = (e.v[0] as usize, e.v[1] as usize);
         if a >= scr.len() || b >= scr.len() {
             continue;
@@ -380,7 +418,11 @@ pub fn draw_ship_tinted_with_engine(
         let f1 = (e.faces >> 4) as usize;
         let seen = |f: usize| f == 0xF || vis.get(f).copied().unwrap_or(false);
         if seen(f0) || seen(f1) {
-            line_hidden(frame, &occl, &scr, scr[a], scr[b], edge_color);
+            let (line_color, width) = match ship.edge_style(ei) {
+                EdgeStyle::Normal => (edge_color, 1),
+                EdgeStyle::ThargoidPulse => (pulse_color, THARGOID_PULSE_WIDTH),
+            };
+            line_hidden_width(frame, &occl, &scr, scr[a], scr[b], line_color, width);
         }
     }
 }

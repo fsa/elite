@@ -2,7 +2,7 @@
 //!
 //! Модель из таблицы `AdrDataShips` версии Кладова.
 
-use super::{Edge, Face, Ship, Stats, Vertex};
+use super::{Edge, EdgeStyle, Face, Ship, Stats, Vertex};
 
 pub(super) static SHIP_D_TARGON: Ship = Ship {
     name: "d_Targon",
@@ -79,4 +79,7 @@ pub(super) static SHIP_D_TARGON: Ship = Ship {
         Face { nx: -48, ny: 0, nz: 0, flags: 0x9f },
     ],
     face_styles: &[],
+    // Две декоративные линии на плоской задней грани (`x = -24`): 17..16 и
+    // 19..18. Геометрия из ROM не меняется, меняется только цвет линий.
+    edge_styles: &[(24, EdgeStyle::ThargoidPulse), (25, EdgeStyle::ThargoidPulse)],
 };

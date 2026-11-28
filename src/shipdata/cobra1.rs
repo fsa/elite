@@ -105,4 +105,5 @@ pub(super) static SHIP_D_COBRA1: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -80, flags: 0x3f },
     ],
     face_styles: &[(13, FaceStyle::EngineGlow), (14, FaceStyle::EngineGlow)],
+    edge_styles: &[],
 };

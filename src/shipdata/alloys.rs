@@ -41,4 +41,5 @@ pub(super) static SHIP_D_ALLOYS: Ship = Ship {
         Face { nx: -82, ny: -5, nz: 138, flags: 0xdf },
     ],
     face_styles: &[],
+    edge_styles: &[],
 };

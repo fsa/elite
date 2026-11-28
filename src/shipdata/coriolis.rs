@@ -89,4 +89,5 @@ pub(super) static SHIP_D_CORIOLIS: Ship = Ship {
         Face { nx: 0, ny: 0, nz: 160, flags: 0x1f },
     ],
     face_styles: &[(14, FaceStyle::Color(0xFF00_0000))],
+    edge_styles: &[],
 };

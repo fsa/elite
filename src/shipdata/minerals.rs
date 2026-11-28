@@ -37,4 +37,5 @@ pub(super) static SHIP_D_MINERALS: Ship = Ship {
         Face { nx: -2, ny: -51, nz: -74, flags: 0xff },
     ],
     face_styles: &[],
+    edge_styles: &[],
 };

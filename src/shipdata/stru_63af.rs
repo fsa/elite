@@ -109,4 +109,5 @@ pub(super) static SHIP_STRU_63AF: Ship = Ship {
         (12, FaceStyle::Color(0xFF34_281C)),
         (13, FaceStyle::Color(0xFF34_281C)),
     ],
+    edge_styles: &[],
 };

@@ -86,4 +86,5 @@ pub(super) static SHIP_D_ASP: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -90, flags: 0x3f },
     ],
     face_styles: &[(12, FaceStyle::EngineGlow)],
+    edge_styles: &[],
 };
