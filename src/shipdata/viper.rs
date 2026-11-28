@@ -69,6 +69,7 @@ pub(super) static SHIP_D_VIPER: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -48, flags: 0x3f },
         Face { nx: 0, ny: 0, nz: -48, flags: 0x3f },
     ],
-    face_styles: &[(7, FaceStyle::EngineGlow), (8, FaceStyle::EngineGlow)],
+    // Viper — быстрый перехватчик: оба сопла красные.
+    face_styles: &[(7, FaceStyle::EngineGlowRed), (8, FaceStyle::EngineGlowRed)],
     edge_styles: &[],
 };

@@ -85,6 +85,7 @@ pub(super) static SHIP_D_ASP: Ship = Ship {
         // Модификация модели: ромб двигателя в основании.
         Face { nx: 0, ny: 0, nz: -90, flags: 0x3f },
     ],
-    face_styles: &[(12, FaceStyle::EngineGlow)],
+    // Asp MK II — один из самых быстрых кораблей: красное сопло.
+    face_styles: &[(12, FaceStyle::EngineGlowRed)],
     edge_styles: &[],
 };

@@ -211,14 +211,14 @@ fn ship_debris_is_filled_with_hull_color() {
     }
 }
 
-/// Два треугольника в основании Viper — двигатели: они заливаются сиянием,
-/// а не цветом корпуса. Вид сзади задан единичным поворотом: нормаль `-Z`
+/// Два треугольника в основании Viper — двигатели: они заливаются красным
+/// сиянием быстрого корабля. Вид сзади задан единичным поворотом: нормаль `-Z`
 /// обращена к камере, объект стоит на `+Z`.
 #[test]
 fn viper_base_triangles_are_engines() {
     let ship = shipdata::find("d_Viper").expect("модель Viper не найдена");
-    assert_eq!(ship.face_style(7), FaceStyle::EngineGlow);
-    assert_eq!(ship.face_style(8), FaceStyle::EngineGlow);
+    assert_eq!(ship.face_style(7), FaceStyle::EngineGlowRed);
+    assert_eq!(ship.face_style(8), FaceStyle::EngineGlowRed);
 
     let mut f = Frame::new(400, 400);
     f.clear(0xFFFF_0000); // контрастный фон: непрозрачность заливки видна сразу
@@ -239,24 +239,24 @@ fn viper_base_triangles_are_engines() {
         None,
     );
 
-    // Цвет сияния пульсирует, но всегда остаётся сине-голубым; корпус и фон
+    // Цвет сияния пульсирует, но всегда остаётся красным; корпус и фон
     // таким не станут. Точки лежат внутри левого и правого треугольников.
     let is_glow = |x: usize, y: usize| {
         let c = f.pixels()[y * 400 + x];
         let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
-        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50
+        (c >> 24) == 0xFF && r > g + 20 && r > b + 20 && r > 50
     };
     assert!(is_glow(166, 200), "левый двигатель не светится");
     assert!(is_glow(234, 200), "правый двигатель не светится");
 }
 
-/// Прямоугольник в основании Sidewinder — двигатель: он заливается сиянием,
-/// а задняя грань вокруг него остаётся обычным корпусом. Контур выреза
-/// сохраняется: рёбра принадлежат и задней грани, и грани двигателя.
+/// Прямоугольник в основании Sidewinder — двигатель быстрого корабля: он
+/// заливается красным сиянием, а задняя грань вокруг него остаётся корпусом.
+/// Контур выреза сохраняется: рёбра принадлежат и задней грани, и грани двигателя.
 #[test]
 fn sidewinder_base_rectangle_is_engine() {
     let ship = shipdata::find("dSidewinderH").expect("модель Sidewinder не найдена");
-    assert_eq!(ship.face_style(7), FaceStyle::EngineGlow);
+    assert_eq!(ship.face_style(7), FaceStyle::EngineGlowRed);
 
     let mut f = Frame::new(400, 400);
     f.clear(0xFFFF_0000);
@@ -280,7 +280,7 @@ fn sidewinder_base_rectangle_is_engine() {
     let c = f.pixels()[200 * 400 + 200];
     let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
     assert!(
-        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50,
+        (c >> 24) == 0xFF && r > g + 20 && r > b + 20 && r > 50,
         "двигатель не светится: {c:08X}"
     );
     assert_eq!(
@@ -290,13 +290,13 @@ fn sidewinder_base_rectangle_is_engine() {
     );
 }
 
-/// Ромб в основании Asp MK II — двигатель: он заливается сиянием, а задняя
-/// грань вокруг него остаётся обычным корпусом. Рёбра ромба входят и в эту
-/// грань, и в грань 11, поэтому вырез в контуре сохраняется.
+/// Ромб в основании Asp MK II — красный двигатель самого быстрого корабля,
+/// задняя грань вокруг него остаётся обычным корпусом. Рёбра ромба входят
+/// и в эту грань, и в грань 11, поэтому вырез в контуре сохраняется.
 #[test]
 fn asp_base_rhombus_is_engine() {
     let ship = shipdata::find("d_ASP").expect("модель Asp MK II не найдена");
-    assert_eq!(ship.face_style(12), FaceStyle::EngineGlow);
+    assert_eq!(ship.face_style(12), FaceStyle::EngineGlowRed);
 
     let mut f = Frame::new(400, 400);
     f.clear(0xFFFF_0000);
@@ -320,7 +320,7 @@ fn asp_base_rhombus_is_engine() {
     let c = f.pixels()[196 * 400 + 200];
     let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
     assert!(
-        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50,
+        (c >> 24) == 0xFF && r > g + 20 && r > b + 20 && r > 50,
         "двигатель не светится: {c:08X}"
     );
     assert_eq!(
@@ -537,7 +537,9 @@ fn engine_glow_has_small_bright_core() {
         "сердцевина должна быть заметно ярче грани: {core:08X} vs {base:08X}"
     );
 
-    let ship = shipdata::find("d_Viper").expect("модель Viper не найдена");
+    // Viper теперь красный, поэтому яркое синее ядро проверяем на корабле
+    // с обычным синим соплом.
+    let ship = shipdata::find("d_FerDeLance").expect("модель Fer-de-Lance не найдена");
     let mut f = Frame::new(400, 400);
     f.clear(0xFFFF_0000);
     let screen = Screen {

@@ -2847,6 +2847,11 @@ fn is_warm(p: u32) -> bool {
 fn destroyed_object_draws_warm_particle_cloud() {
     let mut f = open();
     let mut mem = z80_mem_with_flight();
+    // Viper — быстрый корабль, его красное сопло тоже даёт тёплые пиксели.
+    // Чтобы проверить именно взрыв, берём корабль с обычным синим двигателем.
+    let sh = Z80_OBJ_SLOT0;
+    mem[sh + Z80_SLOT_OADRDATA] = 0x9b;
+    mem[sh + Z80_SLOT_OADRDATA + 1] = 0x62; // d_Cobra1
     f.sync_from_z80(&mem);
     let geom = cockpit::panel_geometry(640, 480);
     let mut before = Frame::new(640, 480);

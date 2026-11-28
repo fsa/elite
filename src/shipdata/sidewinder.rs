@@ -58,6 +58,7 @@ pub(super) static SHIP_DSIDEWINDERH: Ship = Ship {
         // Модификация модели: прямоугольник двигателя в основании.
         Face { nx: 0, ny: 0, nz: -112, flags: 0x3f },
     ],
-    face_styles: &[(7, FaceStyle::EngineGlow)],
+    // Sidewinder — быстрый перехватчик: красное сопло.
+    face_styles: &[(7, FaceStyle::EngineGlowRed)],
     edge_styles: &[],
 };
