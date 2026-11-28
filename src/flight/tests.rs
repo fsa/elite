@@ -5,15 +5,15 @@ use crate::render3d::{ENGINE_IDLE, Rotation, Screen};
 
 use super::explosions::EXPLOSION_TIME;
 use super::memory::{
-    ext_slot_base, read_signed24, read_signed8, Z80_DAMAGE_FRONT_SHIELD, Z80_FLG_OBJ_NEAR,
-    Z80_IN_FREE_SPACE, Z80_LASER_MOUNTS, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE,
+    ext_slot_base, read_signed24, read_signed8, Z80_AUTO_DOCKING, Z80_DAMAGE_FRONT_SHIELD,
+    Z80_FLG_OBJ_NEAR, Z80_IN_FREE_SPACE, Z80_LASER_MOUNTS, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE,
     Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SHIELD_FRONT, Z80_SHIELD_REAR,
     Z80_SLOT_OACCEL, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG, Z80_SLOT_SIZE, Z80_STARS_TABLE,
     Z80_SUN_CRD, Z80_TEMP_LASER,
 };
 use super::messages::{
-    countdown_number, view_label, BOTTOM_MSG_TTL, DOCKING_BLINK_ON_FRAMES, DOCKING_BLINK_PERIOD,
-    DOCKING_MSG_TTL,
+    countdown_number, docking_caption_visible, view_label, DOCKING_BLINK_ON_FRAMES,
+    DOCKING_BLINK_PERIOD, BOTTOM_MSG_TTL,
 };
 use super::palette::{
     planet_rim, sun_tint, teleport_ring_color, CYAN, ENEMY_BEAM, RED, STAR_RIM_COLOR,
@@ -1998,7 +1998,7 @@ fn hyperspace_and_station_animations_do_not_share_state() {
     assert!(f.transition.hyperspace.is_some(), "прыжок не запустился");
 
     // А запуск ролика станции сбрасывает только прыжок.
-    f.transition.start_station(StationKind::Launch);
+    f.transition.start_station(StationKind::Launch, false);
     assert!(f.transition.hyperspace.is_none());
     assert_eq!(f.transition.station_kind(), Some(StationKind::Launch));
 }
@@ -2347,8 +2347,8 @@ fn jump_countdown_shows_ten_to_one() {
 /// Запустить нужную анимацию с заданной фазой для проверки отрисовки.
 fn start_animation(f: &mut Flight, kind: TransitionKind, warp: bool, elapsed: f32) {
     match kind {
-        TransitionKind::Launch => f.transition.start_station(StationKind::Launch),
-        TransitionKind::Docking => f.transition.start_station(StationKind::Docking),
+        TransitionKind::Launch => f.transition.start_station(StationKind::Launch, false),
+        TransitionKind::Docking => f.transition.start_station(StationKind::Docking, true),
         TransitionKind::Hyperspace => f.transition.start_hyperspace(0),
     }
     if let Some(t) = &mut f.transition.station {
@@ -2544,59 +2544,96 @@ fn repeated_bottom_message_refreshes_ttl() {
     assert_eq!(f.messages.bottom_label(), Some("HYPERSPACE -- LAVE"));
 }
 
-#[test]
-fn docking_message_stays_visible_between_game_prints() {
-    let mut f = open();
-    let mut tap = tap_with_text("DOCKING COMPUTERS ON", 13, 5);
-    f.sync_game_msg(&mut tap);
-    assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
-
-    // Один проход `GameMain` занимает 3–4 кадра, поэтому между печатями внутри
-    // пачки бывают пропуски. Они не должны вызывать мигание.
-    for _ in 0..6 {
-        f.advance_messages(4);
-        let mut tap = tap_with_text("DOCKING COMPUTERS ON", 13, 5);
-        f.sync_game_msg(&mut tap);
-        assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
-    }
+/// Пиксели цвета надписи в полосе нижнего сообщения.
+fn bottom_label_pixels(f: &mut Flight) -> usize {
+    let (w, h) = (640usize, 480usize);
+    let geom = cockpit::panel_geometry(w as u32, h as u32);
+    let font = vec![0xFFu8; 0x300];
+    let view = geom.view();
+    let scale = ((w / 256).min(view.h as usize / 128)).max(1) as i32;
+    let y0 = view.y + view.h - 16 * scale;
+    let y1 = view.y + view.h;
+    let mut frame = Frame::new(w, h);
+    f.draw(&mut frame, &geom, &font);
+    (y0..y1)
+        .flat_map(|y| (view.x..view.x + view.w).map(move |x| (x, y)))
+        .filter(|&(x, y)| frame.pixels()[y as usize * w + x as usize] == VIEW_LABEL_COLOR)
+        .count()
 }
 
 #[test]
-fn docking_message_blinks_with_slow_period() {
+fn docking_message_uses_common_ttl() {
     let mut f = open();
     let mut tap = tap_with_text("DOCKING COMPUTERS ON", 13, 5);
     f.sync_game_msg(&mut tap);
-
-    // Повторная печать обновляет срок жизни, но не фазу мигания.
-    let mut elapsed = 0;
-    while elapsed < DOCKING_BLINK_ON_FRAMES - 1 {
-        f.advance_messages(3);
-        elapsed += 3;
-        let mut tap = tap_with_text("DOCKING COMPUTERS ON", 13, 5);
-        f.sync_game_msg(&mut tap);
-        assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
-    }
-
-    f.advance_messages(1);
-    assert_eq!(f.messages.bottom_label(), None, "надпись не погасла");
-
-    // Пауза короче TTL, поэтому надпись остаётся в сообщении и появляется
-    // снова на следующем цикле.
-    f.advance_messages((DOCKING_BLINK_PERIOD - DOCKING_BLINK_ON_FRAMES - 1) as u64);
-    assert_eq!(f.messages.bottom_label(), None);
-    f.advance_messages(1);
     assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
+
+    f.advance_messages(BOTTOM_MSG_TTL as u64);
+    assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
+    f.advance_messages(1);
+    assert_eq!(f.messages.bottom_label(), None);
 }
 
 #[test]
-fn docking_message_expires_when_prints_stop() {
+fn docking_mode_comes_from_auto_docking_flag() {
     let mut f = open();
-    let mut tap = tap_with_text("DOCKING COMPUTERS ON", 13, 5);
+    let mut mem = vec![0u8; Z80_MEM_MIN];
+    mem[Z80_AUTO_DOCKING] = 1;
+    f.start_transition(false, &mem);
+    assert_eq!(f.transition_kind(), Some(TransitionKind::Docking));
+    assert!(
+        f.transition.station.expect("ролик не создан").auto_docking,
+        "computer docking не распознан"
+    );
+
+    let mut known = open();
+    known.start_transition_kind(TransitionKind::Docking, 0, &mem);
+    assert!(known.transition.station.expect("ролик не создан").auto_docking);
+
+    let mut manual = open();
+    let mem = vec![0u8; Z80_MEM_MIN];
+    manual.start_transition(false, &mem);
+    assert!(
+        !manual.transition.station.expect("ролик не создан").auto_docking,
+        "обычный залёт принят за computer docking"
+    );
+}
+
+#[test]
+fn docking_screen_hides_game_messages() {
+    let mut f = open();
+    let mem = vec![0u8; Z80_MEM_MIN];
+    f.sync_from_z80(&mem);
+    let mut tap = tap_with_text("MISSILE JAMMED", 13, 5);
     f.sync_game_msg(&mut tap);
-    f.advance_messages(DOCKING_MSG_TTL as u64);
-    assert_eq!(f.messages.bottom_label(), Some("DOCKING COMPUTERS ON"));
-    f.advance_messages(1);
-    assert_eq!(f.messages.bottom_label(), None);
+    assert!(f.messages.bottom_label().is_some());
+
+    f.start_transition(false, &mem);
+    assert_eq!(
+        bottom_label_pixels(&mut f),
+        0,
+        "сообщение игры попало на экран стыковки"
+    );
+}
+
+#[test]
+fn auto_docking_draws_own_blinking_caption() {
+    assert!(docking_caption_visible(0.0));
+    assert!(docking_caption_visible((DOCKING_BLINK_ON_FRAMES - 1) as f32 / 50.0));
+    assert!(!docking_caption_visible(DOCKING_BLINK_ON_FRAMES as f32 / 50.0));
+    assert!(docking_caption_visible(DOCKING_BLINK_PERIOD as f32 / 50.0));
+
+    let mut f = open();
+    let mut mem = vec![0u8; Z80_MEM_MIN];
+    mem[Z80_AUTO_DOCKING] = 1;
+    f.sync_from_z80(&mem);
+    f.start_transition(false, &mem);
+
+    f.transition.station.as_mut().unwrap().elapsed = 0.1;
+    assert!(bottom_label_pixels(&mut f) > 0, "надпись не нарисована");
+
+    f.transition.station.as_mut().unwrap().elapsed = 0.6;
+    assert_eq!(bottom_label_pixels(&mut f), 0, "надпись не погасла");
 }
 
 #[test]
@@ -3147,7 +3184,7 @@ fn launch_request_replaces_stale_docking_animation() {
     mem[Z80_JUMP_DOCKING] = 1;
     mem[Z80_FLG_JUMP_DOCKING] = 1;
     f.sync_from_z80(&mem);
-    f.start_transition_kind(TransitionKind::Docking, 0);
+    f.start_transition_kind(TransitionKind::Docking, 0, &mem);
     assert_eq!(f.transition_kind(), Some(TransitionKind::Docking));
 
     // F1 на станции запросил вылет, пока нативная анимация стыковки ещё шла.

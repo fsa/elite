@@ -13,8 +13,13 @@ use super::view::ViewDir;
 ///
 /// Игра перепечатывает нижнюю строку примерно раз в 8 кадров, поэтому
 /// 16 кадров хватает, чтобы надпись не мигала между тактами, и при этом она
-/// исчезает вскоре после того, как игра перестала её печатать.
+/// исчезает вскоре после того, как игра перестала её печатать. Срок общий для
+/// всех надписей, включая надпись стыковочного компьютера: на экране стыковки
+/// текст игры не показывается, вместо него нативный ролик рисует свою надпись.
 pub(super) const BOTTOM_MSG_TTL: u32 = 16;
+
+/// Собственная надпись на экране автоматической стыковки.
+pub(super) const DOCKING_CAPTION: &str = "Docking Computers On";
 
 /// Период мигания надписи стыковочного компьютера (кадры 50 Гц).
 ///
@@ -23,20 +28,16 @@ pub(super) const BOTTOM_MSG_TTL: u32 = 16;
 /// снова. На эмуляторе один проход `GameMain` занимает 3–4 кадра, поэтому
 /// между печатями внутри пачки тоже бывают пропуски по 2–5 кадров. Просто
 /// сократить TTL до одного кадра — получить частое мигание внутри пачки.
-/// Нативный вид поэтому держит текст постоянно в течение
-/// [`DOCKING_BLINK_ON_FRAMES`], а гасит его на остаток периода.
+/// Нативный ролик не зависит от перепечаток Z80 и держит свою надпись в течение
+/// [`DOCKING_BLINK_ON_FRAMES`], гася её на остаток периода. Фаза идёт от времени
+/// ролика, а не от последней печати.
 pub(super) const DOCKING_BLINK_PERIOD: u32 = 35;
 pub(super) const DOCKING_BLINK_ON_FRAMES: u32 = 28;
 
-/// Сколько кадров держать надпись стыковочного компьютера без печати.
-///
-/// Дольше, чем самая длинная пауза между печатями в оригинале, но короче
-/// полного периода мигания: если стыковка закончилась, надпись быстро уйдёт.
-pub(super) const DOCKING_MSG_TTL: u32 = 12;
-
-/// Признак надписи, которую оригинал показывает миганием.
-fn is_blinking_message(text: &str) -> bool {
-    text.to_ascii_uppercase().contains("DOCKING COMPUTER")
+/// Видна ли собственная надпись стыковочного компьютера в момент `elapsed`.
+pub(super) fn docking_caption_visible(elapsed: f32) -> bool {
+    let frame = (elapsed * 50.0) as u32;
+    frame % DOCKING_BLINK_PERIOD < DOCKING_BLINK_ON_FRAMES
 }
 
 /// Нижнее сообщение, перехваченное из строки 13.
@@ -46,12 +47,6 @@ pub(super) struct BottomMsg {
     pub(super) text: String,
     /// Кадров с последнего повтора.
     pub(super) age: u32,
-    /// Сколько кадров текст живёт без повторной печати.
-    ttl: u32,
-    /// Мигает ли надпись (стыковочный компьютер).
-    blink: bool,
-    /// Кадр внутри цикла мигания; не сбрасывается повторной печатью.
-    phase: u32,
 }
 
 /// Перехваченные сообщения игры, которые показывает нативный вид.
@@ -81,20 +76,9 @@ impl Messages {
             if text.is_empty() {
                 continue;
             }
-            let blink = is_blinking_message(text);
-            let ttl = if blink { DOCKING_MSG_TTL } else { BOTTOM_MSG_TTL };
-            // Повтор той же надписи продлевает показ, но не начинает мигание
-            // заново: иначе печать каждые 3–4 кадра держала бы текст видимым.
-            let phase = match self.bottom.as_ref() {
-                Some(m) if blink && m.blink && m.text == text => m.phase,
-                _ => 0,
-            };
             self.bottom = Some(BottomMsg {
                 text: text.to_string(),
                 age: 0,
-                ttl,
-                blink,
-                phase,
             });
         }
     }
@@ -103,27 +87,15 @@ impl Messages {
     pub(super) fn advance(&mut self, frames: u32) {
         if let Some(msg) = &mut self.bottom {
             msg.age = msg.age.saturating_add(frames);
-            if msg.blink {
-                msg.phase = msg.phase.saturating_add(frames) % DOCKING_BLINK_PERIOD;
-            }
         }
-        if self.bottom.as_ref().is_some_and(|m| m.age > m.ttl) {
+        if self.bottom.as_ref().is_some_and(|m| m.age > BOTTOM_MSG_TTL) {
             self.bottom = None;
         }
     }
 
     /// Текст нижнего сообщения для показа по центру вида.
-    ///
-    /// Мигающая надпись скрывается во второй части периода, даже если игра
-    /// продолжает её печатать: повтор сбрасывает только срок жизни, но не фазу.
     pub(super) fn bottom_label(&self) -> Option<&str> {
-        self.bottom.as_ref().and_then(|m| {
-            if !m.blink || m.phase < DOCKING_BLINK_ON_FRAMES {
-                Some(m.text.as_str())
-            } else {
-                None
-            }
-        })
+        self.bottom.as_ref().map(|m| m.text.as_str())
     }
 }
 

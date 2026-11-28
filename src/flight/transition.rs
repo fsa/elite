@@ -8,7 +8,9 @@
 //! начала и конца. Они лежат в отдельных полях и не используют общее
 //! состояние: правки ролика вылета не должны менять поведение прыжка.
 
-use super::memory::{Z80_FLG_JUMP_DOCKING, Z80_JUMP_COUNTDOWN, Z80_JUMP_DOCKING};
+use super::memory::{
+    z80_auto_docking, Z80_FLG_JUMP_DOCKING, Z80_JUMP_COUNTDOWN, Z80_JUMP_DOCKING,
+};
 
 /// Какой переход сейчас показывает нативный рендер.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,12 @@ pub(super) struct StationTransition {
     pub(super) kind: StationKind,
     /// Время с начала тоннеля.
     pub(super) elapsed: f32,
+    /// Стыковка выполнена компьютером, а не столкновением со станцией.
+    ///
+    /// Запоминается в начале ролика: к его концу оригинал уже мог сбросить
+    /// `AutoDocking`, а надпись должна оставаться только для автоматического
+    /// режима.
+    pub(super) auto_docking: bool,
 }
 
 /// Состояние гиперпрыжка. Отсчёт и тоннель не зависят от роликов станции.
@@ -81,11 +89,12 @@ impl TransitionState {
 
     /// Начать ролик станции. Одновременных анимаций не бывает, поэтому
     /// прыжок, если он ещё висел, сбрасывается.
-    pub(super) fn start_station(&mut self, kind: StationKind) {
+    pub(super) fn start_station(&mut self, kind: StationKind, auto_docking: bool) {
         self.hyperspace = None;
         self.station = Some(StationTransition {
             kind,
             elapsed: 0.0,
+            auto_docking,
         });
     }
 
@@ -106,10 +115,10 @@ impl TransitionState {
     }
 
     /// Начать переход, вид которого известен заранее.
-    pub(super) fn start_kind(&mut self, kind: TransitionKind, countdown: u8) {
+    pub(super) fn start_kind(&mut self, kind: TransitionKind, countdown: u8, auto_docking: bool) {
         match kind {
-            TransitionKind::Launch => self.start_station(StationKind::Launch),
-            TransitionKind::Docking => self.start_station(StationKind::Docking),
+            TransitionKind::Launch => self.start_station(StationKind::Launch, false),
+            TransitionKind::Docking => self.start_station(StationKind::Docking, auto_docking),
             TransitionKind::Hyperspace => self.start_hyperspace(countdown),
         }
     }
@@ -118,15 +127,16 @@ impl TransitionState {
     pub(super) fn start(&mut self, launch: bool, mem: &[u8]) {
         let countdown = mem.get(Z80_JUMP_COUNTDOWN).copied().unwrap_or(0);
         let intergalactic = mem.get(Z80_JUMP_DOCKING).copied() == Some(2);
+        let auto_docking = !launch && z80_auto_docking(mem);
         // Признак прыжка по живой памяти важнее запроса вылета: `launch` может
         // остаться после предыдущей станции, а `JumpDocking == 2` и отсчёт
         // однозначно означают новый гиперпереход.
         if countdown > 0 || intergalactic {
             self.start_hyperspace(countdown);
         } else if launch {
-            self.start_station(StationKind::Launch);
+            self.start_station(StationKind::Launch, false);
         } else {
-            self.start_station(StationKind::Docking);
+            self.start_station(StationKind::Docking, auto_docking);
         }
     }
 

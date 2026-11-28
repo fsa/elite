@@ -9,8 +9,10 @@ use crate::cockpit::CockpitGeom;
 use crate::display::Frame;
 use crate::render3d::Screen;
 
+use super::messages::{docking_caption_visible, DOCKING_CAPTION};
 use super::palette::{BG, VIEW_LABEL_COLOR};
 use super::stars::star_count_for;
+use super::transition::StationKind;
 use super::view;
 use super::Flight;
 
@@ -146,9 +148,20 @@ pub(super) fn draw(f: &mut Flight, frame: &mut Frame, geom: &CockpitGeom, font: 
         }
     }
 
-    // Нижнее сообщение игры — только перехваченная строка 13. Позицию из
-    // ZX-экрана не используем: рендер всегда выводит текст по центру вида.
-    if let Some(label) = f.messages.bottom_label() {
+    // Нижнее сообщение игры — только перехваченная строка 13. На экране
+    // стыковки сообщения не показываем: там оригинал печатает служебную надпись
+    // с пропусками, а нативный ролик выводит её сам и мигает по своей фазе.
+    let label = match f.transition.station {
+        Some(t) if t.kind == StationKind::Docking => {
+            if t.auto_docking && docking_caption_visible(t.elapsed) {
+                Some(DOCKING_CAPTION)
+            } else {
+                None
+            }
+        }
+        _ => f.messages.bottom_label(),
+    };
+    if let Some(label) = label {
         draw_bottom_label(frame, font, vx, vy, vw, vh, s, label);
     }
     frame.clear_clip();
@@ -272,7 +285,7 @@ mod tests {
         let mut f = Flight::new();
         f.open(0);
         f.planet_color = PLANET;
-        f.start_transition_kind(TransitionKind::Launch, 0);
+        f.start_transition_kind(TransitionKind::Launch, 0, &[]);
         f.transition.station.as_mut().unwrap().elapsed = elapsed;
 
         let geom = cockpit::panel_geometry(W as u32, H as u32);
@@ -310,7 +323,7 @@ mod tests {
         let elapsed = transition::STATION_REAL_SCENE_TIME + 0.1;
         let mut f = Flight::new();
         f.open(PLANET);
-        f.start_transition_kind(TransitionKind::Launch, 0);
+        f.start_transition_kind(TransitionKind::Launch, 0, &[]);
         f.transition.station.as_mut().unwrap().elapsed = elapsed;
         // Планета закрывает весь вид: кольцо всё равно должно быть поверх неё.
         f.bodies.push(Body {

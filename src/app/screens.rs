@@ -694,7 +694,8 @@ impl App<'_> {
             flight::TransitionKind::Docking
         };
         self.show_flight(flight::ViewDir::Forward);
-        self.flight.start_transition_kind(kind, countdown);
+        self.flight
+            .start_transition_kind(kind, countdown, &self.machine.mem);
         self.saw_jump_countdown = false;
         self.pending_launch = false;
     }

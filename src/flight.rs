@@ -330,8 +330,11 @@ impl Flight {
 
     /// Начать анимацию перехода с заранее известным видом (например,
     /// гиперпрыжка, отсчёт которого уже закончился к моменту открытия F1).
-    pub fn start_transition_kind(&mut self, kind: TransitionKind, countdown: u8) {
-        self.transition.start_kind(kind, countdown);
+    /// `mem` нужен, чтобы запомнить режим стыковки: `AutoDocking` взводится
+    /// только для computer docking и сбрасывается уже при следующем вылете.
+    pub fn start_transition_kind(&mut self, kind: TransitionKind, countdown: u8, mem: &[u8]) {
+        let auto_docking = kind == TransitionKind::Docking && memory::z80_auto_docking(mem);
+        self.transition.start_kind(kind, countdown, auto_docking);
         self.post_warp_view_hold = false;
         self.docking_blackout = false;
         if kind == TransitionKind::Launch {
@@ -494,11 +497,13 @@ impl Flight {
                 || (launch && station_kind != Some(StationKind::Launch));
             if need_restart {
                 self.post_warp_view_hold = false;
-                self.transition.start_station(if launch {
+                let kind = if launch {
                     StationKind::Launch
                 } else {
                     StationKind::Docking
-                });
+                };
+                self.transition
+                    .start_station(kind, !launch && memory::z80_auto_docking(live_mem));
                 if launch {
                     self.speed_resync = true;
                     self.just_launched = true;

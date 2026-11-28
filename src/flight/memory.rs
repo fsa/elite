@@ -42,6 +42,14 @@ pub const Z80_JUMP_DOCKING: usize = 0xD03F;
 /// `FlgJumpDocking`: `1`, пока идёт отсчёт и анимация прыжка/стыковки/вылета.
 /// В это время оригинал игнорирует клавиши `1`-`4`.
 pub const Z80_FLG_JUMP_DOCKING: usize = 0xD040;
+/// `AutoDocking` (`0x7129`): `1`, пока идёт автоматическая стыковка.
+///
+/// `GoDocking` (`12_docking.asm`) взводит флаг только для ветки «клавиша 3 +
+/// станция рядом + Docking Computer + активный полёт». При столкновении со
+/// станцией `CollisionWithObj` взводит `ManualDocking` (`0x9C9A`), но `GoDocking`
+/// сразу его гасит, поэтому к началу ролика режим отличает только `AutoDocking`.
+/// Оригинал сбрасывает флаг в `sub_9946` при вылете со станции.
+pub const Z80_AUTO_DOCKING: usize = 0x7129;
 /// `JumpCountdown` — обратный отсчёт до гиперпрыжка (`0x15` в начале).
 ///
 /// Оригинал уменьшает его на единицу за кадр и показывает `>> 1`, то есть
@@ -207,6 +215,14 @@ pub fn z80_radar_view(mem: &[u8]) -> RadarView {
 pub fn z80_in_transition(mem: &[u8]) -> bool {
     mem.get(Z80_JUMP_DOCKING).copied().unwrap_or(0) != 0
         || mem.get(Z80_FLG_JUMP_DOCKING).copied().unwrap_or(0) != 0
+}
+
+/// Идёт ли автоматическая стыковка (`AutoDocking != 0`).
+///
+/// Флаг читается в момент начала ролика: он хранит режим стыковки и не зависит
+/// от того, что `ManualDocking` к этому моменту уже обнулён.
+pub fn z80_auto_docking(mem: &[u8]) -> bool {
+    mem.get(Z80_AUTO_DOCKING).copied().unwrap_or(0) != 0
 }
 
 /// Идёт ли уже сама анимация перехода, а не только отсчёт гиперпрыжка.
