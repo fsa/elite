@@ -366,6 +366,64 @@ fn krait_base_triangles_are_engines() {
     assert!(is_glow(252, 200), "правый двигатель не светится");
 }
 
+/// Центральный ромб в корме Python — двигатель: он заливается сиянием, а
+/// задняя грань вокруг него остаётся корпусом. Как у Asp MK II, рёбра ромба
+/// видны как обводка и входят и в грань 12, и в грань 13.
+#[test]
+fn python_rear_rhombus_is_engine() {
+    let ship = shipdata::find("d_Python1").expect("модель Python не найдена");
+    assert_eq!(ship.face_style(13), FaceStyle::EngineGlow);
+    let pirate = shipdata::find("d_Python2").expect("модель Python (Pirate) не найдена");
+    assert_eq!(pirate.face_style(13), FaceStyle::EngineGlow);
+    for e in ship.edges.iter().filter(|e| e.v[0] >= 11 || e.v[1] >= 11) {
+        assert_ne!(
+            e.lod & 0x1F,
+            0,
+            "обводка двигателя не должна быть конструктивной"
+        );
+        assert_eq!(
+            e.faces, 0xcd,
+            "рёбра должны входить и в корму, и в двигатель"
+        );
+    }
+
+    let mut f = Frame::new(400, 400);
+    f.clear(0xFFFF_0000);
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    draw_ship_tinted(
+        &mut f,
+        ship,
+        &Rotation::identity(),
+        [0.0, 0.0, 512.0],
+        &screen,
+        SHIP_COLOR,
+        None,
+    );
+
+    let c = f.pixels()[200 * 400 + 200];
+    let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+    assert!(
+        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50,
+        "двигатель не светится: {c:08X}"
+    );
+    assert_eq!(
+        f.pixels()[150 * 400 + 200],
+        SHIP_FACE_COLOR,
+        "задняя грань вокруг ромба должна остаться корпусом"
+    );
+    assert_eq!(
+        f.pixels()[183 * 400 + 165],
+        SHIP_COLOR,
+        "ромб должен получить видимую обводку каркаса"
+    );
+}
+
 /// Двигатель — тёмная грань с маленькой яркой сердцевиной, а не однотонное
 /// светящееся пятно. Ядро всегда ярче грани, поэтому читается как работа
 /// сопла даже на тёмном фоне.

@@ -2,7 +2,7 @@
 //!
 //! Модель из таблицы `AdrDataShips` версии Кладова.
 
-use super::{Edge, Face, Ship, Stats, Vertex};
+use super::{Edge, Face, FaceStyle, Ship, Stats, Vertex};
 
 pub(super) static SHIP_D_PYTHON2: Ship = Ship {
     name: "d_Python2",
@@ -28,6 +28,11 @@ pub(super) static SHIP_D_PYTHON2: Ship = Ship {
         Vertex { x: 0, y: 0, z: 224, lod: 0x1f, faces: [16, 255] },
         Vertex { x: 0, y: 24, z: -112, lod: 0x1f, faces: [137, 204] },
         Vertex { x: 0, y: -24, z: -112, lod: 0x1e, faces: [186, 204] },
+        // Модификация модели: центральный ромб двигателя на корме.
+        Vertex { x: 0, y: 12, z: -112, lod: 0xb, faces: [221, 255] },
+        Vertex { x: -24, y: 0, z: -112, lod: 0x9, faces: [221, 255] },
+        Vertex { x: 0, y: -12, z: -112, lod: 0xb, faces: [221, 255] },
+        Vertex { x: 24, y: 0, z: -112, lod: 0x8, faces: [221, 255] },
     ],
     edges: &[
         Edge { lod: 0x1f, v: [8, 0], faces: 0x32 },
@@ -56,6 +61,13 @@ pub(super) static SHIP_D_PYTHON2: Ship = Ship {
         Edge { lod: 0x9, v: [10, 3], faces: 0xbb },
         Edge { lod: 0x9, v: [9, 2], faces: 0x99 },
         Edge { lod: 0x9, v: [10, 2], faces: 0xaa },
+        // Модификация модели: ромб двигателя — вырез в задней грани 12 и
+        // видимая обводка грани 13, как у Asp MK II. Рёбра остаются в обеих
+        // гранях, поэтому линия не пропадает при изменении ракурса.
+        Edge { lod: 0xb, v: [11, 12], faces: 0xcd },
+        Edge { lod: 0x9, v: [12, 13], faces: 0xcd },
+        Edge { lod: 0x9, v: [13, 14], faces: 0xcd },
+        Edge { lod: 0x8, v: [14, 11], faces: 0xcd },
     ],
     faces: &[
         Face { nx: -27, ny: 40, nz: 11, flags: 0x9f },
@@ -71,7 +83,9 @@ pub(super) static SHIP_D_PYTHON2: Ship = Ship {
         Face { nx: 25, ny: -37, nz: -11, flags: 0x7e },
         Face { nx: -25, ny: -37, nz: -11, flags: 0xfe },
         Face { nx: 0, ny: 0, nz: -112, flags: 0x3f },
+        // Модификация модели: центральный ромб двигателя в корме.
+        Face { nx: 0, ny: 0, nz: -112, flags: 0x3f },
     ],
-    face_styles: &[],
+    face_styles: &[(13, FaceStyle::EngineGlow)],
     edge_styles: &[],
 };
