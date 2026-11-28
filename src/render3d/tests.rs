@@ -424,6 +424,40 @@ fn python_rear_rhombus_is_engine() {
     );
 }
 
+/// Задняя грань Fer-de-Lance — двигатель без новой геометрии: стиль получает
+/// уже существующая грань 3, а её рёбра остаются обычным каркасом.
+#[test]
+fn fer_de_lance_rear_face_is_engine() {
+    let ship = shipdata::find("d_FerDeLance").expect("модель Fer-de-Lance не найдена");
+    assert_eq!(ship.face_style(3), FaceStyle::EngineGlow);
+
+    let mut f = Frame::new(400, 400);
+    f.clear(0xFFFF_0000);
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    draw_ship_tinted(
+        &mut f,
+        ship,
+        &Rotation::identity(),
+        [0.0, 0.0, 512.0],
+        &screen,
+        SHIP_COLOR,
+        None,
+    );
+
+    let c = f.pixels()[215 * 400 + 200];
+    let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+    assert!(
+        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50,
+        "корма не светится: {c:08X}"
+    );
+}
+
 /// Две маленькие фигуры внутри кормы Adder — двигатели. Они не заменяют
 /// всю заднюю грань: корпус между соплами остаётся обычным, а обводка
 /// рёбер видна, как у Python.

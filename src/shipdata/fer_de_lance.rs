@@ -86,6 +86,8 @@ pub(super) static SHIP_D_FERDELANCE: Ship = Ship {
         Face { nx: 0, ny: -28, nz: 0, flags: 0x5f },
     ],
     face_styles: &[
+        // Задняя грань целиком работает как сопло: новая геометрия не нужна.
+        (3, FaceStyle::EngineGlow),
         (10, FaceStyle::Color(0xFF20_2E3A)),
         (11, FaceStyle::Color(0xFF20_2E3A)),
         (12, FaceStyle::Color(0xFF34_281C)),
