@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "Elite"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "cpal",
+ "dirs",
+ "pipewire",
+ "rfd",
+ "softbuffer",
+ "winit",
+]
+
+[[package]]
 name = "ab_glyph"
 version = "0.2.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -486,19 +499,6 @@ name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
-name = "elite"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "cpal",
- "dirs",
- "pipewire",
- "rfd",
- "softbuffer",
- "winit",
-]
 
 [[package]]
 name = "equivalent"
