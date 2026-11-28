@@ -1,14 +1,14 @@
 //! `stru_63AF` (адрес 0x63af).
 //!
 //! Модель из таблицы `AdrDataShips` версии Кладова. Отдельная модель без
-//! канонического названия; подпись `Kladov Scout` для витрины задана
-//! локально, в ROM имени нет.
+//! канонического названия; подпись `Scout` для витрины задана локально,
+//! в ROM имени нет.
 
 use super::{Edge, Face, FaceStyle, Ship, Stats, Vertex};
 
 pub(super) static SHIP_STRU_63AF: Ship = Ship {
     name: "stru_63AF",
-    full_name: "Kladov Scout",
+    full_name: "Scout",
     addr: 0x63af,
     category: 4,
     tintable: true,
@@ -106,6 +106,9 @@ pub(super) static SHIP_STRU_63AF: Ship = Ship {
         Face { nx: 0, ny: 80, nz: -5, flags: 0x3f },
     ],
     face_styles: &[
+        // Ромб в корме — уже существующая грань 11; новая геометрия не нужна.
+        // Scout быстрый, поэтому сопло красное, как у ракеты.
+        (11, FaceStyle::EngineGlowRed),
         (12, FaceStyle::Color(0xFF34_281C)),
         (13, FaceStyle::Color(0xFF34_281C)),
     ],

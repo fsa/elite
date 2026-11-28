@@ -1,14 +1,14 @@
 //! `stru_6398` (адрес 0x6398).
 //!
 //! Модель из таблицы `AdrDataShips` версии Кладова. Отдельная модель без
-//! канонического названия; подпись `Kladov Interceptor` для витрины задана
-//! локально, в ROM имени нет.
+//! канонического названия; подпись `Interceptor` для витрины задана локально,
+//! в ROM имени нет.
 
 use super::{Edge, Face, FaceStyle, Ship, Stats, Vertex};
 
 pub(super) static SHIP_STRU_6398: Ship = Ship {
     name: "stru_6398",
-    full_name: "Kladov Interceptor",
+    full_name: "Interceptor",
     addr: 0x6398,
     category: 2,
     tintable: true,
@@ -76,7 +76,7 @@ pub(super) static SHIP_STRU_6398: Ship = Ship {
         Edge { lod: 0xe, v: [26, 25], faces: 0x88 },
         Edge { lod: 0xe, v: [28, 27], faces: 0x88 },
         // Модификация модели: задние треугольники двигателей — отдельные грани
-        // 9/10 со стилем EngineGlow. Рёбра также входят в грань 6, чтобы задняя
+        // 9/10 со стилем EngineGlowRed. Рёбра также входят в грань 6, чтобы задняя
         // грань имела корректный контур/окклюзию; свечение рисуется поверх неё.
         Edge { lod: 0xe, v: [21, 19], faces: 0x96 },
         Edge { lod: 0xe, v: [23, 19], faces: 0x96 },
@@ -105,6 +105,10 @@ pub(super) static SHIP_STRU_6398: Ship = Ship {
         Face { nx: 0, ny: 0, nz: -40, flags: 0x3f },
         Face { nx: 0, ny: 0, nz: -40, flags: 0x3f },
     ],
-    face_styles: &[(9, FaceStyle::EngineGlow), (10, FaceStyle::EngineGlow)],
+    // Interceptor — быстрая модель: красные сопла.
+    face_styles: &[
+        (9, FaceStyle::EngineGlowRed),
+        (10, FaceStyle::EngineGlowRed),
+    ],
     edge_styles: &[],
 };

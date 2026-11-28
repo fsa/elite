@@ -145,12 +145,12 @@ fn krait_arrow_is_titanium() {
     assert!(left > 0 && right > 0, "стрелка должна быть залита с обеих сторон изгиба: {left}/{right}");
 }
 
-/// Треугольники в носу Kladov Scout заливаются тёплым металлом.
+/// Треугольники в носу Scout заливаются тёплым металлом.
 #[test]
-fn kladov_scout_nose_triangles_are_titanium() {
+fn scout_nose_triangles_are_titanium() {
     const TITANIUM: u32 = 0xFF34_281C;
 
-    let ship = shipdata::find("stru_63AF").expect("модель Kladov Scout не найдена");
+    let ship = shipdata::find("stru_63AF").expect("модель Scout не найдена");
     assert_eq!(ship.face_style(12), FaceStyle::Color(TITANIUM));
     assert_eq!(ship.face_style(13), FaceStyle::Color(TITANIUM));
 
@@ -178,6 +178,38 @@ fn kladov_scout_nose_triangles_are_titanium() {
         count(Rotation::axis_angle([1.0, 0.0, 0.0], -quarter)) > 0,
         "верхний треугольник должен быть залит тёплым металлом"
     );
+}
+
+/// Ромб в корме Scout — уже существующая грань `11`: двигатель получается
+/// только сменой стиля поверхности. Scout быстрый, поэтому сопло красное.
+#[test]
+fn scout_rear_rhombus_is_engine() {
+    let ship = shipdata::find("stru_63AF").expect("модель Scout не найдена");
+    assert_eq!(ship.face_style(11), FaceStyle::EngineGlowRed);
+
+    let mut f = Frame::new(400, 400);
+    f.clear(0xFFFF_0000);
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    draw_ship_tinted(
+        &mut f,
+        ship,
+        &Rotation::identity(),
+        [0.0, 0.0, 512.0],
+        &screen,
+        SHIP_COLOR,
+        None,
+    );
+    let glow = f.pixels().iter().any(|&c| {
+        let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+        (c >> 24) == 0xFF && r > g + 20 && r > b + 20 && r > 50
+    });
+    assert!(glow, "ромб в корме не светится");
 }
 
 /// Обломки корабля (`d_Alloys`) в ROM не имеют нормалей, поэтому без
@@ -837,6 +869,28 @@ fn missile_rear_face_is_red_engine() {
         red(c) > green(c) + 20 && red(c) > blue(c) + 20 && red(c) > 80,
         "сопло ракеты должно гореть красным: {c:08X}"
     );
+}
+
+/// Быстрые корабли (`max_speed >= 32`) получили красные сопла, как у ракеты.
+/// Порог зафиксирован в тесте, чтобы цвета не расходились между моделями.
+#[test]
+fn fast_ships_have_red_engines() {
+    for name in [
+        "d_ASP",
+        "dSidewinderH",
+        "d_Viper",
+        "stru_6398",
+        "stru_63AF",
+    ] {
+        let ship = shipdata::find(name).expect("быстрая модель не найдена");
+        assert!(ship.stats.max_speed >= 32, "{name} не быстрый");
+        assert!(
+            ship.face_styles
+                .iter()
+                .any(|&(_, style)| style == FaceStyle::EngineGlowRed),
+            "{name}: ожидалось красное сопло"
+        );
+    }
 }
 
 /// Две линии `d_Targon` и одна `stru_6381` — единственные декоративные рёбра.
