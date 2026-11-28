@@ -20,7 +20,7 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            binary: elite
+            binary: Elite
             # Linux использует PipeWire напрямую. Не включаем audio-cpal,
             # чтобы не подключать CPAL/ALSA в Linux-сборке.
             features: ''
@@ -28,7 +28,7 @@ jobs:
             archive: elite-${{ github.ref_name }}-linux-x86_64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            binary: elite.exe
+            binary: Elite.exe
             features: ''
             cache-key: windows
             archive: elite-${{ github.ref_name }}-windows-x86_64.zip
