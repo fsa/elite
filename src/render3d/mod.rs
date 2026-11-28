@@ -13,7 +13,7 @@
 //!
 //! По желанию на весь корабль накладывается небольшой оттенок ([`ShipTint`]):
 //! он меняет рёбра и все грани, но не трогает двигатели (`Flame`, `EngineGlow`,
-//! `EngineGlowRed`) и пульсирующие линии таргоидов.
+//! `EngineGlowRed`, `EngineGlowAmber`) и пульсирующие линии таргоидов.
 //!
 //! Модуль используется и нативной заставкой (`src/splash.rs`), и нативным
 //! движком полёта (`src/flight.rs`): заставка задаёт свою калибровку масштаба
@@ -35,7 +35,9 @@ mod tests;
 
 use faces::{face_shapes, fill_faces};
 use occlusion::{NEAR, occluders};
-pub(crate) use occlusion::{line_hidden, line_hidden_width};
+#[cfg(test)]
+pub(crate) use occlusion::line_hidden;
+pub(crate) use occlusion::line_hidden_width;
 
 /// Цвет рёбер корабля — ярко-белый.
 pub const SHIP_COLOR: u32 = 0xFFFF_FFFF;
@@ -77,8 +79,8 @@ const TINT_DELTAS: [(i32, i32, i32); SHIP_TINT_COUNT as usize] = [
 ///
 /// Хранится номером тона, а не готовым цветом: рендер накладывает его на
 /// базовый цвет каждой грани и на цвет рёбер, сохраняя их относительную
-/// яркость. Двигатели (`Flame`, `EngineGlow`, `EngineGlowRed`) при этом остаются
-/// без изменений.
+/// яркость. Двигатели (`Flame`, `EngineGlow`, `EngineGlowRed`,
+/// `EngineGlowAmber`) при этом остаются без изменений.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ShipTint(u8);
 
@@ -128,6 +130,13 @@ const RED_ENGINE_GLOW_BASE: (f32, f32, f32) = (0.42, 0.07, 0.05);
 
 /// Ярко-красная сердцевина сопла ракеты: заметно светлее своей грани.
 const RED_ENGINE_CORE_BASE: (f32, f32, f32) = (1.0, 0.32, 0.12);
+
+/// Тёмно-янтарная грань сопла тяжёлого корабля: тёплый цвет грузового
+/// двигателя, заметно отличающийся и от синих, и от красных сопел.
+const AMBER_ENGINE_GLOW_BASE: (f32, f32, f32) = (0.40, 0.22, 0.03);
+
+/// Ярко-янтарная сердцевина: тёплый бело-оранжевый центр сопла.
+const AMBER_ENGINE_CORE_BASE: (f32, f32, f32) = (1.0, 0.66, 0.16);
 
 /// Скорость изменения фазы сияния, рад/с: около 4,8 цикла в секунду.
 const ENGINE_GLOW_SPEED: f32 = 30.0;
@@ -424,7 +433,9 @@ pub fn draw_ship_tinted_with_engine(
         }
         let f0 = (e.faces & 0x0F) as usize;
         let f1 = (e.faces >> 4) as usize;
-        let seen = |f: usize| f == 0xF || vis.get(f).copied().unwrap_or(false);
+        // Полубайт 0xF — «грани нет» только у моделей до 16 граней; у модели
+        // с 16 гранями это обычный индекс 15.
+        let seen = |f: usize| f >= ship.faces.len() || vis.get(f).copied().unwrap_or(false);
         if seen(f0) || seen(f1) {
             let (line_color, width) = match ship.edge_style(ei) {
                 EdgeStyle::Normal => (edge_color, 1),

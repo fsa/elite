@@ -679,6 +679,11 @@ fn tint_does_not_touch_engines() {
         face_color(FaceStyle::EngineGlowRed, None, 0.7),
         "красное сопло ракеты тоже не красится"
     );
+    assert_eq!(
+        face_color(FaceStyle::EngineGlowAmber, Some(tint), 0.7),
+        face_color(FaceStyle::EngineGlowAmber, None, 0.7),
+        "янтарное сопло Python тоже не красится"
+    );
 }
 
 /// Задняя грань ракеты — красное сопло: та же схема, что у синих двигателей,
