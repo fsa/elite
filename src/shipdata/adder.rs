@@ -35,6 +35,16 @@ pub(super) static SHIP_D_ADDER: Ship = Ship {
         Vertex { x: 11, y: 3, z: 29, lod: 0x6, faces: [0, 0] },
         Vertex { x: 11, y: 4, z: 24, lod: 0x5, faces: [0, 0] },
         Vertex { x: -11, y: 4, z: 24, lod: 0x4, faces: [0, 0] },
+        // Модификация модели: два сопла — маленькие фигуры внутри кормы,
+        // а не разделение всей задней грани.
+        Vertex { x: -16, y: 3, z: -40, lod: 0xb, faces: [0, 255] },
+        Vertex { x: -6, y: 3, z: -40, lod: 0x9, faces: [0, 255] },
+        Vertex { x: -6, y: -3, z: -40, lod: 0x9, faces: [0, 255] },
+        Vertex { x: -16, y: -3, z: -40, lod: 0x8, faces: [0, 255] },
+        Vertex { x: 6, y: 3, z: -40, lod: 0xb, faces: [0, 255] },
+        Vertex { x: 16, y: 3, z: -40, lod: 0x9, faces: [0, 255] },
+        Vertex { x: 16, y: -3, z: -40, lod: 0x9, faces: [0, 255] },
+        Vertex { x: 6, y: -3, z: -40, lod: 0x8, faces: [0, 255] },
     ],
     edges: &[
         Edge { lod: 0x1f, v: [1, 0], faces: 0x10 },
@@ -67,6 +77,16 @@ pub(super) static SHIP_D_ADDER: Ship = Ship {
         Edge { lod: 0x3, v: [15, 16], faces: 0x0d },
         Edge { lod: 0x3, v: [14, 17], faces: 0x0d },
         Edge { lod: 0x5, v: [17, 16], faces: 0x0d },
+        // Модификация модели: видимая обводка сопел, как у Python. Рёбра
+        // входят и в корму 12, и в свою грань двигателя (14 или 15).
+        Edge { lod: 0xb, v: [18, 19], faces: 0xce },
+        Edge { lod: 0x9, v: [19, 20], faces: 0xce },
+        Edge { lod: 0x9, v: [20, 21], faces: 0xce },
+        Edge { lod: 0x8, v: [21, 18], faces: 0xce },
+        Edge { lod: 0xb, v: [22, 23], faces: 0xfc },
+        Edge { lod: 0x9, v: [23, 24], faces: 0xfc },
+        Edge { lod: 0x9, v: [24, 25], faces: 0xfc },
+        Edge { lod: 0x8, v: [25, 22], faces: 0xfc },
     ],
     faces: &[
         Face { nx: 0, ny: 39, nz: 10, flags: 0x1f },
@@ -85,7 +105,15 @@ pub(super) static SHIP_D_ADDER: Ship = Ship {
         // Локальное дополнение: нормаль повторяет грань 0, чтобы стекло
         // появлялось при тех же ракурсах, что и верхняя поверхность.
         Face { nx: 0, ny: 39, nz: 10, flags: 0x1f },
+        // Модификация модели: сопла лежат в плоскости кормы и повторяют
+        // её нормаль, поэтому видны при тех же ракурсах.
+        Face { nx: 0, ny: 0, nz: -160, flags: 0x3f },
+        Face { nx: 0, ny: 0, nz: -160, flags: 0x3f },
     ],
-    face_styles: &[(13, FaceStyle::Color(0xFF20_2E3A))],
+    face_styles: &[
+        (13, FaceStyle::Color(0xFF20_2E3A)),
+        (14, FaceStyle::EngineGlow),
+        (15, FaceStyle::EngineGlow),
+    ],
     edge_styles: &[],
 };

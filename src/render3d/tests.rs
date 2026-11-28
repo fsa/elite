@@ -424,6 +424,72 @@ fn python_rear_rhombus_is_engine() {
     );
 }
 
+/// Две маленькие фигуры внутри кормы Adder — двигатели. Они не заменяют
+/// всю заднюю грань: корпус между соплами остаётся обычным, а обводка
+/// рёбер видна, как у Python.
+#[test]
+fn adder_rear_has_two_engine_figures() {
+    let ship = shipdata::find("d_Adder").expect("модель Adder не найдена");
+    assert_eq!(ship.faces.len(), 16);
+    assert_eq!(ship.face_style(14), FaceStyle::EngineGlow);
+    assert_eq!(ship.face_style(15), FaceStyle::EngineGlow);
+    for e in ship.edges.iter().filter(|e| e.v[0] >= 18 || e.v[1] >= 18) {
+        assert_ne!(e.lod & 0x1F, 0, "обводка сопла не должна быть конструктивной");
+        assert!(
+            matches!(e.faces, 0xce | 0xfc),
+            "ребро должно входить и в корму, и в сопло"
+        );
+    }
+
+    let mut f = Frame::new(400, 400);
+    f.clear(0xFFFF_0000);
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    draw_ship_tinted(
+        &mut f,
+        ship,
+        &Rotation::identity(),
+        [0.0, 0.0, 512.0],
+        &screen,
+        SHIP_COLOR,
+        None,
+    );
+
+    let is_glow = |x: usize| {
+        let c = f.pixels()[200 * 400 + x];
+        let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50
+    };
+    let mut runs = Vec::new();
+    let mut start = None;
+    for x in 0..400 {
+        if is_glow(x) {
+            start.get_or_insert(x);
+        } else if let Some(s) = start.take() {
+            if x - s >= 3 {
+                runs.push((s, x));
+            }
+        }
+    }
+    if let Some(s) = start {
+        if 400 - s >= 3 {
+            runs.push((s, 400));
+        }
+    }
+    assert_eq!(runs.len(), 2, "на корме должно быть два отдельных сопла: {runs:?}");
+    let mid = (runs[0].1 + runs[1].0) / 2;
+    assert_eq!(
+        f.pixels()[200 * 400 + mid],
+        SHIP_FACE_COLOR,
+        "корпус между соплами должен остаться обычным"
+    );
+}
+
 /// Двигатель — тёмная грань с маленькой яркой сердцевиной, а не однотонное
 /// светящееся пятно. Ядро всегда ярче грани, поэтому читается как работа
 /// сопла даже на тёмном фоне.
