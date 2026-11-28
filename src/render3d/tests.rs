@@ -289,12 +289,12 @@ fn sidewinder_base_rectangle_is_engine() {
     );
 }
 
-/// Ромб в основании Asp Mk II — двигатель: он заливается сиянием, а задняя
+/// Ромб в основании Asp MK II — двигатель: он заливается сиянием, а задняя
 /// грань вокруг него остаётся обычным корпусом. Рёбра ромба входят и в эту
 /// грань, и в грань 11, поэтому вырез в контуре сохраняется.
 #[test]
 fn asp_base_rhombus_is_engine() {
-    let ship = shipdata::find("d_ASP").expect("модель Asp Mk II не найдена");
+    let ship = shipdata::find("d_ASP").expect("модель Asp MK II не найдена");
     assert_eq!(ship.face_style(12), FaceStyle::EngineGlow);
 
     let mut f = Frame::new(400, 400);
