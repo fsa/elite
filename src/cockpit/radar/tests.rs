@@ -40,7 +40,7 @@ fn values(contacts: &[RadarContact]) -> CockpitValues {
 fn draw_radar_view(contacts: &[RadarContact], view: RadarView) -> (Frame, Rect) {
     let mut f = Frame::new(W, H);
     let g = panel_geometry(W as u32, H as u32);
-    draw_view(&mut f, &g, CockpitStyle::COBRA_MK3, &values(contacts), view);
+    draw_view(&mut f, &g, CockpitStyle::NORMAL, &values(contacts), view);
     let cell = match view {
         RadarView::Classic => g.oval_radar_cell(),
         RadarView::Kladov => g.kladov_radar_cell(),
@@ -413,7 +413,7 @@ fn tiny_cells_are_skipped() {
             h: 2,
         },
     ] {
-        oval::draw(&mut f, cell, CockpitStyle::COBRA_MK3, &v);
+        oval::draw(&mut f, cell, CockpitStyle::NORMAL, &v);
     }
 }
 

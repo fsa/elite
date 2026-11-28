@@ -117,8 +117,8 @@ mod view;
 #[allow(unused_imports)]
 pub use self::memory::{
     z80_in_cockpit, z80_in_transition, z80_in_transition_animation, z80_is_docked,
-    z80_player_dead, z80_radar_view, z80_stop_rotation, Z80_COBRA_MK4, Z80_COMPASS_FLAG,
-    Z80_CONTROL_KEY1, Z80_CONTROL_KEY2,
+    z80_cockpit_bar_magenta, z80_player_dead, z80_radar_view, z80_stop_rotation, Z80_COBRA_MK4,
+    Z80_COCKPIT_BAR_ATTR, Z80_COMPASS_FLAG, Z80_CONTROL_KEY1, Z80_CONTROL_KEY2, Z80_ESCAPE_POD,
     Z80_FLG_SAVE_SCANNER, Z80_FLG_JUMP_DOCKING, Z80_FLAGS_SETUP, Z80_HIGH_ANGLE_DU,
     Z80_HIGH_ANGLE_LR, Z80_IND_DANGER, Z80_JUMP_COUNTDOWN, Z80_JUMP_DOCKING, Z80_LASER_MOUNTS,
     Z80_MAP_ROTATION, Z80_PLAYER_GAME_OVER, Z80_PRESS_KEY_SYMBOL, Z80_SCANNER_INVERT,
@@ -172,8 +172,8 @@ pub struct Flight {
     /// Последняя скорость, прочитанная из живой памяти Z80. Снимок может
     /// отставать от неё на несколько кадров.
     live_high_delta_speed: Option<u8>,
-    /// У игрока Cobra Mk IV (`byte_D08E`) — фиолетовые клетки панели.
-    cobra_mk4: bool,
+    /// Цвет полос зафиксирован при вылете (`sub_9946`) и живёт до следующего вылета.
+    cockpit_bar_magenta: bool,
     /// Типы лазеров в креплениях FRONT/REAR/LEFT/RIGHT (`0` — нет лазера).
     lasers: [u8; 4],
     /// Корабль игрока погиб (`PlayerGameOver`): на виде рисуется «Game Over»
@@ -240,7 +240,7 @@ impl Flight {
             speed_resync: false,
             just_launched: false,
             live_high_delta_speed: None,
-            cobra_mk4: false,
+            cockpit_bar_magenta: false,
             lasers: [0; 4],
             game_over: false,
             bodies: Vec::new(),
@@ -281,7 +281,7 @@ impl Flight {
         self.speed_resync = false;
         self.just_launched = false;
         self.live_high_delta_speed = None;
-        self.cobra_mk4 = false;
+        self.cockpit_bar_magenta = false;
         self.lasers = [0; 4];
         self.game_over = false;
         self.bodies.clear();
@@ -663,7 +663,7 @@ impl Flight {
                 }
             }
         }
-        self.cobra_mk4 = mem.get(Z80_COBRA_MK4).is_some_and(|&b| b != 0);
+        self.cockpit_bar_magenta = z80_cockpit_bar_magenta(mem);
         for (mount, laser) in self.lasers.iter_mut().enumerate() {
             *laser = memory::laser_type(mem, mount);
         }
@@ -968,11 +968,13 @@ impl Flight {
         }
     }
 
-    /// Цвет длинных клеток панели по типу корабля игрока.
+    /// Цвет длинных клеток панели, записанный оригиналом при вылете.
     ///
-    /// Cobra Mk III (`byte_D08E == 0`) — красный, Cobra Mk IV — фиолетовый.
+    /// `sub_9946` смотрит `PilotEscapePod` только на вылете и пишет итог в
+    /// экранный атрибут. Поэтому после запуска капсулы, когда сам флаг уже
+    /// обнулился, полосы остаются фиолетовыми до посадки на станцию.
     pub fn cockpit_bar_color(&self) -> u32 {
-        if self.cobra_mk4 {
+        if self.cockpit_bar_magenta {
             cockpit::BAR_MAGENTA
         } else {
             cockpit::BAR_RED

@@ -1,13 +1,17 @@
 //! Тесты экрана закупки.
 
 use super::Shop;
-use super::items::{FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS, TOAST_FRAMES};
+use super::items::{
+    ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS, TOAST_FRAMES,
+};
 use super::layout::{
-    KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
-    OFF_MISSILES, OFF_TECH,
+    KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS, OFF_MISSILES,
+    OFF_TECH,
 };
 use super::render::{BG, CURSOR_BG, FITTED_FG, FRAME, LABEL, WARN_BG, fmt_fuel, wrap};
+use crate::cockpit::BAR_MAGENTA;
 use crate::display::Frame;
+use crate::flight::{Flight, Z80_COCKPIT_BAR_ATTR, Z80_ESCAPE_POD};
 
 /// Блок командира и данные системы версии Кладова — как в снапшоте
 /// `zx_src/kladov.snapshot` (tech=10, cash=327986.8, ракеты 4, топливо 70,
@@ -116,6 +120,28 @@ fn buy_docking_computer_writes_flag_and_cash() {
         Some("Docking Computer already fitted")
     );
     assert_eq!(cash_of(&mem), before - 15000);
+}
+
+/// Покупка спасательной капсулы ставит флаг `PilotEscapePod`. Оригинал
+/// перекрашивает панель при следующем вылете (`sub_9946`), а нативный цвет
+/// читает записанный им экранный атрибут.
+#[test]
+fn escape_pod_purchase_prepares_magenta_cockpit_on_launch() {
+    let (mut shop, mut mem) = opened();
+    let before = cash_of(&mem);
+    assert_eq!(mem[Z80_ESCAPE_POD], 0, "предусловие: капсулы нет");
+
+    shop.buy_number(&mut mem, ESCAPE_POD_ITEM);
+
+    assert_eq!(mem[shop.flag_addr(ESCAPE_POD_ITEM)], 0xFF, "флаг не записан");
+    assert_eq!(shop.flag_addr(ESCAPE_POD_ITEM), Z80_ESCAPE_POD);
+    assert_eq!(cash_of(&mem), before - 10000);
+
+    // Так `sub_9946` отметил бы панель при вылете с установленной капсулой.
+    mem[Z80_COCKPIT_BAR_ATTR] = 0x1F;
+    let mut flight = Flight::new();
+    flight.sync_from_z80(&mem);
+    assert_eq!(flight.cockpit_bar_color(), BAR_MAGENTA);
 }
 
 /// Ракет больше четырёх нельзя («ALL PRESENT» в оригинале) — без оплаты.

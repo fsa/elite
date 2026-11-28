@@ -5,11 +5,11 @@ use crate::render3d::{ENGINE_IDLE, Rotation, Screen};
 
 use super::explosions::EXPLOSION_TIME;
 use super::memory::{
-    ext_slot_base, read_signed24, read_signed8, Z80_AUTO_DOCKING, Z80_DAMAGE_FRONT_SHIELD,
-    Z80_FLG_OBJ_NEAR, Z80_IN_FREE_SPACE, Z80_LASER_MOUNTS, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE,
-    Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SHIELD_FRONT, Z80_SHIELD_REAR,
-    Z80_SLOT_OACCEL, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG, Z80_SLOT_SIZE, Z80_STARS_TABLE,
-    Z80_SUN_CRD, Z80_TEMP_LASER,
+    ext_slot_base, read_signed24, read_signed8, Z80_AUTO_DOCKING, Z80_COCKPIT_BAR_ATTR,
+    Z80_DAMAGE_FRONT_SHIELD, Z80_ESCAPE_POD, Z80_FLG_OBJ_NEAR, Z80_IN_FREE_SPACE,
+    Z80_LASER_MOUNTS, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE, Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED,
+    Z80_PLANET_CRD, Z80_SHIELD_FRONT, Z80_SHIELD_REAR, Z80_SLOT_OACCEL, Z80_SLOT_OADRDATA,
+    Z80_SLOT_OENERG, Z80_SLOT_SIZE, Z80_STARS_TABLE, Z80_SUN_CRD, Z80_TEMP_LASER,
 };
 use super::messages::{
     countdown_number, docking_caption_visible, view_label, DOCKING_BLINK_ON_FRAMES,
@@ -1551,6 +1551,30 @@ fn game_over_replaces_view_label_with_centered_text() {
         count_label(&frame, center_start, center_end) > 0,
         "надпись Game Over не нарисована по центру"
     );
+}
+
+/// Оригинал записывает цвет полос при вылете, а флаг капсулы обнуляет при
+/// её запуске. Поэтому цвет остаётся до посадки, а не следует за флагом.
+#[test]
+fn cockpit_bar_color_survives_escape_pod_launch() {
+    let mut f = open();
+    let mut mem = z80_mem_with_flight();
+    // `sub_9946` при вылете с капсулой пишет атрибут 0x1F.
+    mem[Z80_COCKPIT_BAR_ATTR] = 0x1F;
+    mem[Z80_ESCAPE_POD] = 0xFF;
+    f.sync_from_z80(&mem);
+    assert_eq!(f.cockpit_bar_color(), cockpit::BAR_MAGENTA);
+
+    // `sub_848A` инкрементит 0xFF до нуля: капсула уже в полёте, но панель
+    // оригинал не перекрашивает до следующего вылета со станции.
+    mem[Z80_ESCAPE_POD] = 0;
+    f.sync_from_z80(&mem);
+    assert_eq!(f.cockpit_bar_color(), cockpit::BAR_MAGENTA);
+
+    // Следующий вылет без капсулы: `sub_9946` пишет 0x17.
+    mem[Z80_COCKPIT_BAR_ATTR] = 0x17;
+    f.sync_from_z80(&mem);
+    assert_eq!(f.cockpit_bar_color(), cockpit::BAR_RED);
 }
 
 #[test]

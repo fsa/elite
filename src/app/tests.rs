@@ -3027,7 +3027,7 @@ use crate::world::{
         cockpit::Cockpit::new().draw(
             &mut hd,
             font,
-            cockpit::CockpitStyle::COBRA_MK3,
+            cockpit::CockpitStyle::NORMAL,
             &cockpit::CockpitValues::for_splash(),
         );
         // Панель непрозрачна.
@@ -3720,7 +3720,7 @@ use crate::world::{
         cockpit::Cockpit::new().draw(
             &mut hd,
             font,
-            cockpit::CockpitStyle::COBRA_MK3,
+            cockpit::CockpitStyle::NORMAL,
             &cockpit::KLADOV_COCKPIT.read(&m.mem),
         );
         assert!(

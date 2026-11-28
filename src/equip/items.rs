@@ -42,6 +42,10 @@ pub(super) const ITEMS: [Item; 14] = [
     Item { name: "Mining Laser", desc: "lasers for asteroid mining", kind: Kind::Laser(4) },
 ];
 
+/// Номер товара «Escape Pod». Его флаг определяет цвет полос кокпита.
+#[allow(dead_code)] // используют тесты
+pub(super) const ESCAPE_POD_ITEM: u8 = 8;
+
 /// Крепления лазера: `pilot+41+индекс` (PilotFrontLaser и далее).
 pub(super) const MOUNTS: [&str; 4] = ["Front", "Rear", "Left", "Right"];
 /// Названия типов лазеров (0 — нет лазера).

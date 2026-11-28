@@ -6,7 +6,7 @@ use super::*;
 pub(super) const BG: u32 = 0xFF00_0000;
 /// Белая рамка вокруг всего экрана — как линии кокпита.
 pub(super) const FRAME: u32 = crate::cockpit::FRAME_COLOR;
-/// Фон верхней ячейки с заголовком — красный, как клетки Cobra Mk III.
+/// Фон верхней ячейки с заголовком — красный, как обычные клетки кокпита.
 pub(super) const HEADER_BG: u32 = crate::cockpit::BAR_RED;
 /// Текст заголовка — белый, как линии кокпита.
 pub(super) const HEADER_TEXT: u32 = crate::cockpit::FRAME_COLOR;

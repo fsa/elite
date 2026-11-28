@@ -418,7 +418,7 @@ fn draw_frames_screen_and_red_title_cell() {
             "нет разделителя под заголовком"
         );
     }
-    // Фон ячейки — красный, как клетки кокпита Cobra Mk III.
+    // Фон ячейки — красный, как обычные клетки кокпита.
     assert_eq!(at(&f, l.margin + l.frame + 1, l.header_y + 1), HEADER_BG);
     // В ячейке есть белые пиксели заголовка.
     let mut title_px = 0;

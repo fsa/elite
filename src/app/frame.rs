@@ -744,7 +744,7 @@ impl App<'_> {
                         &mut self.machine.hd,
                         &g,
                         ZX_FONT,
-                        cockpit::CockpitStyle::COBRA_MK3,
+                        cockpit::CockpitStyle::NORMAL,
                         &self.splash_values,
                     );
                     if self.state.menu && self.save_screen.is_none() {

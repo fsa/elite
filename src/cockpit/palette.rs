@@ -20,9 +20,9 @@ pub const COMPASS_PLANET: u32 = 0xFF00_D700;
 pub const COMPASS_STATION: u32 = 0xFF4A_A8_FF;
 /// Белый круг солнца на компасе.
 pub const COMPASS_SUN: u32 = FRAME_COLOR;
-/// Цвет длинных клеток у Cobra Mk III — красный (ZX paper 2).
+/// Цвет длинных клеток без спасательной капсулы — красный (ZX paper 2).
 pub const BAR_RED: u32 = 0xFFD7_0000;
-/// Цвет длинных клеток у Cobra Mk IV — фиолетовый (ZX paper 3).
+/// Цвет длинных клеток при вылете со спасательной капсулой — фиолетовый (ZX paper 3).
 pub const BAR_MAGENTA: u32 = 0xFFD7_00D7;
 /// Зелёная клетка наведения ракеты (`Missile1 == 1`, ZX paper 4).
 pub const MISSILE_TARGET_GREEN: u32 = 0xFF00_D700;
@@ -37,17 +37,17 @@ pub struct CockpitStyle {
 }
 
 impl CockpitStyle {
-    /// Cobra Mk III и заставка: белые линии, красные полосы.
-    pub const COBRA_MK3: CockpitStyle = CockpitStyle {
+    /// Обычный корабль и заставка: белые линии, красные полосы.
+    pub const NORMAL: CockpitStyle = CockpitStyle {
         line: FRAME_COLOR,
         bar: BAR_RED,
     };
-    /// Cobra Mk IV: белые линии, фиолетовые полосы.
+    /// Вылет со спасательной капсулой: белые линии, фиолетовые полосы.
     ///
     /// Пока используется только в тестах: боевой код выбирает цвет полос
     /// отдельно (`Flight::cockpit_bar_color`).
     #[allow(dead_code)]
-    pub const COBRA_MK4: CockpitStyle = CockpitStyle {
+    pub const ESCAPE_POD: CockpitStyle = CockpitStyle {
         line: FRAME_COLOR,
         bar: BAR_MAGENTA,
     };
@@ -55,6 +55,6 @@ impl CockpitStyle {
 
 impl Default for CockpitStyle {
     fn default() -> Self {
-        Self::COBRA_MK3
+        Self::NORMAL
     }
 }

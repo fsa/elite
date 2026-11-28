@@ -58,7 +58,7 @@ fn draw(w: usize, h: usize) -> (Frame, CockpitGeom) {
     Cockpit::new().draw(
         &mut f,
         &font,
-        CockpitStyle::COBRA_MK3,
+        CockpitStyle::NORMAL,
         &values(MISSILE_SLOTS as u8),
     );
     (f, panel_geometry(w as u32, h as u32))
@@ -294,7 +294,7 @@ fn missiles_are_white_rectangles_on_red_background() {
     let mode = g.mode_cell(MISSILE_ROW, false);
     for count in 0..=MISSILE_SLOTS as u8 + 1 {
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &values(count));
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &values(count));
         let px = |x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
         let filled = (count as i32).min(MISSILE_SLOTS);
         let mid_y = cell.y + cell.h / 2;
@@ -367,7 +367,7 @@ fn missile_mode_cell_shows_targeting_colors() {
         let mut values = values(MISSILE_SLOTS as u8);
         values.missile_mode = state;
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &values);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &values);
         let px = |x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
         for y in mode.y..mode.y + mode.h {
             for x in mode.x..mode.x + mode.w {
@@ -389,12 +389,12 @@ fn gauge_fills_bar_from_left() {
 
     let mut v = values(MISSILE_SLOTS as u8);
     let mut f = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
     assert_eq!(sample(&f, cell.x + cell.w / 2), BAR_RED, "0% не пустая");
 
     v.left[0] = Indicator::Gauge(GAUGE_MAX / 2);
     f = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
     assert_eq!(
         sample(&f, cell.x + cell.w / 4),
         FRAME_COLOR,
@@ -408,7 +408,7 @@ fn gauge_fills_bar_from_left() {
 
     v.left[0] = Indicator::Gauge(GAUGE_MAX);
     f = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
     assert_eq!(
         sample(&f, cell.x + cell.w - 1),
         FRAME_COLOR,
@@ -426,7 +426,7 @@ fn indicators_keep_gap_from_cell_borders() {
     v.left[0] = Indicator::Gauge(GAUGE_MAX);
     v.right[1] = Indicator::Deflection(0);
     let mut f = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
     let px = |x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
 
     let gauge = g.bar_cell(0, false);
@@ -486,7 +486,7 @@ fn deflection_marker_moves_left_and_right() {
         let mut v = values(MISSILE_SLOTS as u8);
         v.right[1] = Indicator::Deflection(value);
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
     let center = cell.x + cell.w / 2;
@@ -610,7 +610,7 @@ fn danger_indicator_uses_original_colors() {
         v.danger = danger;
         v.blink = blink;
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
     assert_eq!(sample(&draw(Danger::Off, true)), BACKGROUND);
@@ -704,7 +704,7 @@ fn compass_ring_and_pointer_follow_target() {
         let mut v = values(MISSILE_SLOTS as u8);
         v.compass = compass;
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
     let px = |f: &Frame, x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
@@ -795,7 +795,7 @@ fn compass_in_free_space_draws_original_glyphs() {
             visible: true,
         };
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
     let px = |f: &Frame, x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
@@ -842,7 +842,7 @@ fn compass_free_space_blinking_stops_on_exit() {
             visible: true,
         };
         let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
     let px = |f: &Frame, x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
@@ -970,7 +970,7 @@ fn compass_draws_colored_bodies_without_blinking() {
             &mut f,
             &g,
             &font,
-            CockpitStyle::COBRA_MK3,
+            CockpitStyle::NORMAL,
             &v,
             RadarView::Classic,
             view,
@@ -1032,7 +1032,7 @@ fn compass_draws_colored_bodies_without_blinking() {
         &mut f,
         &g,
         &font,
-        CockpitStyle::COBRA_MK3,
+        CockpitStyle::NORMAL,
         &v,
         RadarView::Classic,
         CompassView::Bodies,
@@ -1074,7 +1074,7 @@ fn compass_bodies_switches_to_station_when_near() {
             &mut f,
             &g,
             &font,
-            CockpitStyle::COBRA_MK3,
+            CockpitStyle::NORMAL,
             &v,
             RadarView::Classic,
             view,
@@ -1122,7 +1122,7 @@ fn compass_blinks_only_when_sun_and_planet_overlap() {
             &mut f,
             &g,
             &font,
-            CockpitStyle::COBRA_MK3,
+            CockpitStyle::NORMAL,
             &v,
             RadarView::Classic,
             CompassView::Bodies,
@@ -1250,7 +1250,7 @@ fn cockpit_draws_radar_with_contacts() {
     };
     let mut v = values(MISSILE_SLOTS as u8);
     let mut empty = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut empty, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut empty, &font, CockpitStyle::NORMAL, &v);
     let oval = g.oval_radar_cell();
     let oval_before = count(&empty, oval);
     assert!(oval_before > 0, "радар не нарисован");
@@ -1263,7 +1263,7 @@ fn cockpit_draws_radar_with_contacts() {
         slot: 0,
     });
     let mut full = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut full, &font, CockpitStyle::COBRA_MK3, &v);
+    Cockpit::new().draw(&mut full, &font, CockpitStyle::NORMAL, &v);
     assert!(
         count(&full, oval) > oval_before,
         "радар не показал контакт"
@@ -1327,7 +1327,7 @@ fn splash_values_match_zx_title_screen() {
     // Пара `ES` действительно рисуется: `E` — ECM, `S` — станция рядом.
     let g = panel_geometry(1280, 960);
     let mut f = Frame::new(1280, 960);
-    Cockpit::new().draw(&mut f, &font(), CockpitStyle::COBRA_MK3, &a);
+    Cockpit::new().draw(&mut f, &font(), CockpitStyle::NORMAL, &a);
     let compass = g.compass_cell();
     let cx = compass.x + compass.w / 2;
     let cy = compass.y + compass.h / 2;
@@ -1442,7 +1442,7 @@ fn indicator_labels_are_on_black_background() {
     Cockpit::new().draw(
         &mut f,
         &font,
-        CockpitStyle::COBRA_MK3,
+        CockpitStyle::NORMAL,
         &values(MISSILE_SLOTS as u8),
     );
     let g = panel_geometry(1280, 960);
@@ -1484,10 +1484,10 @@ fn indicator_labels_are_on_black_background() {
     }
 }
 
-/// Цвет длинных клеток — по типу корабля: заставка (Cobra Mk III) красная,
-/// Cobra Mk IV — фиолетовая.
+/// Цвет длинных клеток зависит от спасательной капсулы: без неё красный,
+/// с капсулой — фиолетовый.
 #[test]
-fn bar_color_follows_ship_type() {
+fn bar_color_follows_escape_pod() {
     let font = font();
     let g = panel_geometry(1280, 960);
     let bar = g.bar_cell(0, false);
@@ -1495,7 +1495,7 @@ fn bar_color_follows_ship_type() {
     Cockpit::new().draw(
         &mut splash,
         &font,
-        CockpitStyle::COBRA_MK3,
+        CockpitStyle::NORMAL,
         &values(MISSILE_SLOTS as u8),
     );
     assert_eq!(
@@ -1503,17 +1503,17 @@ fn bar_color_follows_ship_type() {
         BAR_RED,
         "на заставке полосы должны быть красными"
     );
-    let mut mk4 = Frame::new(1280, 960);
+    let mut with_pod = Frame::new(1280, 960);
     Cockpit::new().draw(
-        &mut mk4,
+        &mut with_pod,
         &font,
-        CockpitStyle::COBRA_MK4,
+        CockpitStyle::ESCAPE_POD,
         &values(MISSILE_SLOTS as u8),
     );
     assert_eq!(
-        mk4.pixels()[(bar.y + bar.h / 2) as usize * 1280 + (bar.x + bar.w / 2) as usize],
+        with_pod.pixels()[(bar.y + bar.h / 2) as usize * 1280 + (bar.x + bar.w / 2) as usize],
         BAR_MAGENTA,
-        "у Cobra Mk IV полосы должны быть фиолетовыми"
+        "с капсулой полосы должны быть фиолетовыми"
     );
 }
 
@@ -1581,7 +1581,7 @@ fn cockpit_line_color_can_change() {
 }
 
 /// Стиль оригинала: фон панели чёрный, линии светлые, длинные клетки
-/// красные (заставка и Cobra Mk III).
+/// красные (заставка и корабль без спасательной капсулы).
 #[test]
 fn cockpit_style_matches_original() {
     let (f, g) = draw(1280, 960);
@@ -1690,7 +1690,7 @@ fn ecm_and_station_symbols_follow_flags() {
         let mut v = values(MISSILE_SLOTS as u8);
         v.station_near = station_near;
         v.ecm_on = ecm_on;
-        Cockpit::new().draw(&mut f, &font(), CockpitStyle::COBRA_MK3, &v);
+        Cockpit::new().draw(&mut f, &font(), CockpitStyle::NORMAL, &v);
         f
     };
 
