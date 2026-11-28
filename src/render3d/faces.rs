@@ -47,20 +47,31 @@ fn prune_spurs(edges: &mut Vec<(usize, usize)>) {
     }
 }
 
-fn engine_glow_color(phase: f32) -> u32 {
+/// Палитра грани и сердцевины для стиля двигателя.
+fn engine_palette(style: FaceStyle) -> ((f32, f32, f32), (f32, f32, f32)) {
+    match style {
+        FaceStyle::EngineGlow => (ENGINE_GLOW_BASE, ENGINE_CORE_BASE),
+        FaceStyle::EngineGlowRed => (RED_ENGINE_GLOW_BASE, RED_ENGINE_CORE_BASE),
+        _ => unreachable!("палитра двигателя запрошена не для двигателя"),
+    }
+}
+
+fn engine_glow_color(phase: f32, style: FaceStyle) -> u32 {
     // Пульсация яркости: быстрое, но плавное мерцание, не «мигание».
     let pulse = 0.60 + 0.25 * phase.sin();
-    let (r, g, b) = super::ENGINE_GLOW_BASE;
+    let (glow, _) = engine_palette(style);
+    let (r, g, b) = glow;
     let ch = |v: f32| ((v * pulse).clamp(0.0, 1.0) * 255.0) as u32;
     0xFF00_0000 | (ch(r) << 16) | (ch(g) << 8) | ch(b)
 }
 
 /// Маленькая, но яркая сердцевина сопла. Мерцает быстрее грани и не гаснет
 /// полностью: тёмная грань остаётся фоном, а «работа» двигателя видна по ядру.
-pub(super) fn engine_core_color(phase: f32, engine: f32) -> u32 {
+pub(super) fn engine_core_color(phase: f32, engine: f32, style: FaceStyle) -> u32 {
     let level = 0.55 + 0.45 * engine.clamp(0.0, 1.0);
     let pulse = (0.75 + 0.20 * (phase * 1.7).sin()) * level;
-    let (r, g, b) = super::ENGINE_CORE_BASE;
+    let (_, core) = engine_palette(style);
+    let (r, g, b) = core;
     let ch = |v: f32| ((v * pulse).clamp(0.0, 1.0) * 255.0) as u32;
     0xFF00_0000 | (ch(r) << 16) | (ch(g) << 8) | ch(b)
 }
@@ -104,7 +115,7 @@ fn fill_engine_core(
     let cy = sy / vs.len() as f32;
     let span = (shape.x1 - shape.x0).min(shape.y1 - shape.y0);
     let r = (span * CORE_RADIUS_RATIO).max(0.75);
-    let color = engine_core_color(glow_phase, engine);
+    let color = engine_core_color(glow_phase, engine, shape.style);
     let w = frame.width as i32;
     let h = frame.height as i32;
     let y_lo = ((cy - r - 0.5).ceil() as i32).max(0);
@@ -332,7 +343,7 @@ pub(super) fn face_color(style: FaceStyle, tint: Option<ShipTint>, glow_phase: f
         FaceStyle::Hull => tinted(SHIP_FACE_COLOR),
         FaceStyle::Color(color) => tinted(color),
         FaceStyle::Flame => FLAME_COLOR,
-        FaceStyle::EngineGlow => engine_glow_color(glow_phase),
+        FaceStyle::EngineGlow | FaceStyle::EngineGlowRed => engine_glow_color(glow_phase, style),
     }
 }
 
@@ -343,7 +354,8 @@ pub(super) fn face_color(style: FaceStyle, tint: Option<ShipTint>, glow_phase: f
 /// Грани идут от дальней к ближней: у выделенных поверхностей свой цвет, и
 /// они должны перекрывать корпус, оказавшийся позади них на экране. У грани
 /// двигателя поверх основной заливки рисуется маленькая яркая сердцевина.
-/// `glow_phase` — фаза [0, 2π) для пульсации [`FaceStyle::EngineGlow`],
+/// `glow_phase` — фаза [0, 2π) для пульсации двигателей (`EngineGlow` и
+/// `EngineGlowRed`),
 /// `tint` — оттенок корабля или `None` для нейтрального металла,
 /// `engine` — интенсивность сердцевины двигателя.
 pub(super) fn fill_faces(
@@ -366,7 +378,7 @@ pub(super) fn fill_faces(
                 match s {
                     FaceStyle::Hull => 0,
                     FaceStyle::Color(_) | FaceStyle::Flame => 1,
-                    FaceStyle::EngineGlow => 2,
+                    FaceStyle::EngineGlow | FaceStyle::EngineGlowRed => 2,
                 }
             }
             prio(a.style)
@@ -401,7 +413,7 @@ pub(super) fn fill_faces(
                 }
             }
         }
-        if shape.style == FaceStyle::EngineGlow {
+        if matches!(shape.style, FaceStyle::EngineGlow | FaceStyle::EngineGlowRed) {
             fill_engine_core(frame, shape, scr, glow_phase, engine);
         }
     }

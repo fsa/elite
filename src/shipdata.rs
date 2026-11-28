@@ -97,6 +97,9 @@ pub enum FaceStyle {
     Flame,
     /// Сияние двигателя: сине-голубой цвет с пульсацией яркости.
     EngineGlow,
+    /// Красное сияние сопла ракеты: та же пульсация, что у [`Self::EngineGlow`],
+    /// но в красной палитре.
+    EngineGlowRed,
 }
 
 impl Default for FaceStyle {

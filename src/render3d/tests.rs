@@ -372,7 +372,7 @@ fn krait_base_triangles_are_engines() {
 #[test]
 fn engine_glow_has_small_bright_core() {
     let base = face_color(FaceStyle::EngineGlow, None, 0.0);
-    let core = engine_core_color(0.0, 1.0);
+    let core = engine_core_color(0.0, 1.0, FaceStyle::EngineGlow);
     let blue = |c: u32| c & 0xFF;
     assert!(
         blue(core) > blue(base) + 80,
@@ -615,6 +615,62 @@ fn tint_does_not_touch_engines() {
         face_color(FaceStyle::EngineGlow, Some(tint), 0.7),
         face_color(FaceStyle::EngineGlow, None, 0.7),
         "сияние двигателя не красится"
+    );
+    assert_eq!(
+        face_color(FaceStyle::EngineGlowRed, Some(tint), 0.7),
+        face_color(FaceStyle::EngineGlowRed, None, 0.7),
+        "красное сопло ракеты тоже не красится"
+    );
+}
+
+/// Задняя грань ракеты — красное сопло: та же схема, что у синих двигателей,
+/// но в другой палитре, с ярким красным ядром.
+#[test]
+fn missile_rear_face_is_red_engine() {
+    let ship = shipdata::find("d_Missile").expect("модель ракеты не найдена");
+    assert_eq!(ship.face_style(8), FaceStyle::EngineGlowRed);
+
+    let base = face_color(FaceStyle::EngineGlowRed, None, 0.0);
+    let core = engine_core_color(0.0, 1.0, FaceStyle::EngineGlowRed);
+    let red = |c: u32| (c >> 16) & 0xFF;
+    let green = |c: u32| (c >> 8) & 0xFF;
+    let blue = |c: u32| c & 0xFF;
+    assert!(
+        red(core) > red(base) + 80,
+        "ядро должно быть заметно ярче грани: {core:08X} vs {base:08X}"
+    );
+    assert!(
+        red(base) > green(base) + 20 && red(base) > blue(base) + 20,
+        "грань сопла должна быть красной: {base:08X}"
+    );
+    assert!(
+        red(core) > green(core) + 40 && red(core) > blue(core) + 40,
+        "ядро сопла должно быть красным: {core:08X}"
+    );
+
+    let mut f = Frame::new(400, 400);
+    f.clear(0xFFFF_0000);
+    let screen = Screen {
+        cx: 200.0,
+        cy: 200.0,
+        k: 1000.0,
+        bx: 0.0,
+        by: 0.0,
+    };
+    draw_ship_tinted_with_engine(
+        &mut f,
+        ship,
+        &Rotation::identity(),
+        [0.0, 0.0, 512.0],
+        &screen,
+        SHIP_COLOR,
+        None,
+        1.0,
+    );
+    let c = f.pixels()[200 * 400 + 200];
+    assert!(
+        red(c) > green(c) + 20 && red(c) > blue(c) + 20 && red(c) > 80,
+        "сопло ракеты должно гореть красным: {c:08X}"
     );
 }
 
