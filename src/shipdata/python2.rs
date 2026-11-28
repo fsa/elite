@@ -86,6 +86,8 @@ pub(super) static SHIP_D_PYTHON2: Ship = Ship {
         // Модификация модели: центральный ромб двигателя в корме.
         Face { nx: 0, ny: 0, nz: -112, flags: 0x3f },
     ],
-    face_styles: &[(13, FaceStyle::EngineGlow)],
+    // Python медленный, но грузовой и мощный: янтарное сопло с медленной
+    // пульсацией отличает его от быстрых кораблей.
+    face_styles: &[(13, FaceStyle::EngineGlowAmber)],
     edge_styles: &[],
 };

@@ -366,15 +366,15 @@ fn krait_base_triangles_are_engines() {
     assert!(is_glow(252, 200), "правый двигатель не светится");
 }
 
-/// Центральный ромб в корме Python — двигатель: он заливается сиянием, а
-/// задняя грань вокруг него остаётся корпусом. Как у Asp MK II, рёбра ромба
-/// видны как обводка и входят и в грань 12, и в грань 13.
+/// Центральный ромб в корме Python — янтарный двигатель медленного, но
+/// грузового и мощного корабля. Задняя грань вокруг него остаётся корпусом,
+/// а рёбра ромба видны как обводка и входят и в грань 12, и в грань 13.
 #[test]
 fn python_rear_rhombus_is_engine() {
     let ship = shipdata::find("d_Python1").expect("модель Python не найдена");
-    assert_eq!(ship.face_style(13), FaceStyle::EngineGlow);
+    assert_eq!(ship.face_style(13), FaceStyle::EngineGlowAmber);
     let pirate = shipdata::find("d_Python2").expect("модель Python (Pirate) не найдена");
-    assert_eq!(pirate.face_style(13), FaceStyle::EngineGlow);
+    assert_eq!(pirate.face_style(13), FaceStyle::EngineGlowAmber);
     for e in ship.edges.iter().filter(|e| e.v[0] >= 11 || e.v[1] >= 11) {
         assert_ne!(
             e.lod & 0x1F,
@@ -409,8 +409,8 @@ fn python_rear_rhombus_is_engine() {
     let c = f.pixels()[200 * 400 + 200];
     let (r, g, b) = ((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
     assert!(
-        (c >> 24) == 0xFF && b > g + 10 && g > r + 10 && b > 50,
-        "двигатель не светится: {c:08X}"
+        (c >> 24) == 0xFF && r > g + 20 && g > b + 20 && r > 50,
+        "янтарный двигатель не светится: {c:08X}"
     );
     assert_eq!(
         f.pixels()[150 * 400 + 200],
