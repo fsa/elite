@@ -242,6 +242,83 @@ pub struct MissionInfo {
 }
 
 impl MissionInfo {
+    /// Первая миссия выдана и ещё не сдана.
+    ///
+    /// `PilotMission1` ставится original только после гиперпрыжка: при согласии
+    /// на станции в трюм лишь грузятся пассажиры (бит 5 `PilotExtWeapon`).
+    /// Именно это поле проверяет `sub_725C`, когда original красит кокпит в
+    /// красный на всё время миссии. `PilotMission1_1` живёт вне сейва и только
+    /// отмечает такую миссию в полёте.
+    pub fn mission1_active(&self) -> bool {
+        self.mission1 != 0 || self.mission1_in_flight != 0
+    }
+
+    /// Все поля снимка в виде строк для редактора отгрузок.
+    ///
+    /// Значения повторяют коды original: строки миссий и войны раньше были на
+    /// странице commander, но там их заменила подсказка о действии по `Y`.
+    pub fn rows(&self) -> Vec<(&'static str, String)> {
+        let first = if self.ext_weapon & 0x20 != 0 {
+            "passengers aboard"
+        } else if self.mission1 != 0 || self.mission1_in_flight != 0 {
+            "awaiting delivery"
+        } else if self.ext_weapon & 1 != 0 {
+            "completed"
+        } else {
+            "none"
+        };
+        let second = match self.mission2 {
+            0 => "none",
+            1 => "active",
+            2 => "escaping",
+            3 => "destroyed",
+            _ => "unknown",
+        };
+        let third = if self.ext_weapon & 0x08 != 0 {
+            "completed"
+        } else {
+            match self.mission3 {
+                0 => "none",
+                1 => "offered",
+                3 => "active",
+                4 => "war zone",
+                _ => "unknown",
+            }
+        };
+        let war = if self.targon_war & 0x80 != 0 {
+            "active"
+        } else if self.targon_war == 0x01 {
+            "ended"
+        } else {
+            "none"
+        };
+        vec![
+            ("MISSION 1", first.to_string()),
+            ("M1 IN FLIGHT", format!("{}", self.mission1_in_flight)),
+            ("MISSION 2", second.to_string()),
+            ("MISSION 3", third.to_string()),
+            (
+                "EXT WEAPON",
+                format!("{:02X} (passengers: {})", self.ext_weapon, self.ext_weapon & 0x20 != 0),
+            ),
+            (
+                "MINERAL LIFE",
+                match self.mineral_life {
+                    0 => "none".to_string(),
+                    0xFF => "dead".to_string(),
+                    value => format!("{value} minerals"),
+                },
+            ),
+            (
+                "THARGON WAR",
+                format!("{war} ({:02X})", self.targon_war),
+            ),
+            ("WAR RANK RAW", format!("{:02X}", self.rating2)),
+            ("WAR PROGRESS", format!("{}", self.war_progress)),
+            ("CARGO FOUND", format!("{:04X}", self.cargo_found)),
+        ]
+    }
+
     /// Прочитать миссии из снимка памяти Z80. Отсутствующие адреса дают нули.
     pub fn from_memory(mem: &[u8]) -> Self {
         let byte = |addr: u16| mem.get(addr as usize).copied().unwrap_or(0);

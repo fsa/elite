@@ -7,9 +7,10 @@ use super::explosions::EXPLOSION_TIME;
 use super::memory::{
     ext_slot_base, read_signed24, read_signed8, Z80_AUTO_DOCKING, Z80_COCKPIT_BAR_ATTR,
     Z80_DAMAGE_FRONT_SHIELD, Z80_ESCAPE_POD, Z80_FLG_OBJ_NEAR, Z80_IN_FREE_SPACE,
-    Z80_LASER_MOUNTS, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE, Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED,
-    Z80_PLANET_CRD, Z80_SHIELD_FRONT, Z80_SHIELD_REAR, Z80_SLOT_OACCEL, Z80_SLOT_OADRDATA,
-    Z80_SLOT_OENERG, Z80_SLOT_SIZE, Z80_STARS_TABLE, Z80_SUN_CRD, Z80_TEMP_LASER,
+    Z80_LASER_MOUNTS, Z80_MISSION1_IN_FLIGHT, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE, Z80_OBJ_SLOT0,
+    Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SHIELD_FRONT, Z80_SHIELD_REAR, Z80_SLOT_OACCEL,
+    Z80_SLOT_OADRDATA, Z80_SLOT_OENERG, Z80_SLOT_SIZE, Z80_STARS_TABLE, Z80_SUN_CRD,
+    Z80_SUN_RADIUS_NOVA, Z80_TEMP_LASER,
 };
 use super::messages::{
     countdown_number, docking_caption_visible, view_label, DOCKING_BLINK_ON_FRAMES,
@@ -1688,6 +1689,31 @@ fn z80_reads_flight_data_from_memory() {
     assert_eq!(
         f.bodies.iter().filter(|b| b.kind == BodyKind::Ship).count(),
         1
+    );
+}
+
+/// `CorrData4Nova` увеличивает радиус солнца в пикселях ZX. Нативный рендер
+/// должен взять готовое значение, а не рисовать звезду обычного размера.
+#[test]
+fn nova_radius_grows_sun_from_z80_state() {
+    let radius = |mission: u8, nova: u8| {
+        let mut mem = z80_mem_with_flight();
+        mem[Z80_MISSION1_IN_FLIGHT] = mission;
+        mem[Z80_SUN_RADIUS_NOVA] = nova;
+        let mut f = open();
+        f.sync_from_z80(&mem);
+        f.bodies
+            .iter()
+            .find(|b| b.kind == BodyKind::Sun)
+            .expect("солнце не прочитано")
+            .radius
+    };
+
+    assert_eq!(radius(0, 0x80), SUN_RADIUS, "без миссии радиус обычный");
+    assert_eq!(radius(1, 0), SUN_RADIUS, "до первого прохода новы радиус обычный");
+    assert!(
+        radius(1, 0x80) > SUN_RADIUS * 2.0,
+        "SunRadiusNova не увеличил диск солнца"
     );
 }
 

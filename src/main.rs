@@ -37,6 +37,7 @@ mod hdmap;
 mod inventory;
 mod keys;
 mod machine;
+mod mission;
 mod native;
 mod rating;
 mod render3d;

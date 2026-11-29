@@ -108,6 +108,42 @@ impl Frame {
         }
     }
 
+    /// Тонировать область цветом свечения: оттенок берётся из `color`,
+    /// а яркость — из самого яркого канала каждого пикселя.
+    ///
+    /// Яркий белый ZX (`0xD7_D7_D7`) и чисто белый (`0xFF_FF_FF`) становятся
+    /// ровно `color`; чёрный остаётся чёрным, а уже окрашенный в `color`
+    /// пиксель не гаснет. Прозрачные пиксели не трогаются.
+    pub fn tint_rect(&mut self, x: i32, y: i32, w: usize, h: usize, color: u32) {
+        let Some((x0, y0, x1, y1)) = self.clamped_rect(x, y, w, h) else {
+            return;
+        };
+        let (cr, cg, cb) = (
+            (color >> 16) & 0xFF,
+            (color >> 8) & 0xFF,
+            color & 0xFF,
+        );
+        for yy in y0..y1 {
+            for xx in x0..x1 {
+                let p = &mut self.px[yy * self.width + xx];
+                let alpha = *p & 0xFF00_0000;
+                if alpha == 0 {
+                    continue;
+                }
+                let r = (*p >> 16) & 0xFF;
+                let g = (*p >> 8) & 0xFF;
+                let b = *p & 0xFF;
+                // ZX-белый имеет канал 0xD7: он считается полной яркостью,
+                // чтобы подписи и звёзды приняли ровно цвет рамки.
+                let k = (r.max(g).max(b) * 255 / 0xD7).min(255);
+                *p = alpha
+                    | ((cr * k / 255) << 16)
+                    | ((cg * k / 255) << 8)
+                    | (cb * k / 255);
+            }
+        }
+    }
+
     /// Горизонтальная линия из `len` пикселей от `(x, y)`.
     pub fn hline(&mut self, x: i32, y: i32, len: usize, color: u32) {
         self.fill_rect(x, y, len, 1, color);

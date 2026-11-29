@@ -164,6 +164,12 @@ pub(super) fn draw(f: &mut Flight, frame: &mut Frame, geom: &CockpitGeom, font: 
     if let Some(label) = label {
         draw_bottom_label(frame, font, vx, vy, vw, vh, s, label);
     }
+
+    // Свечение звезды окрашивает всё внутри окна, включая подписи и звёзды.
+    // Рамка и панель рисуются позже, поэтому фильтр их не затрагивает.
+    if let Some(color) = f.view_tint {
+        frame.tint_rect(vx, vy, vw.max(0) as usize, vh.max(0) as usize, color);
+    }
     frame.clear_clip();
 }
 
@@ -269,8 +275,8 @@ fn draw_bottom_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::palette::STATION_RING_COLOR;
-    use crate::cockpit;
+    use super::super::palette::{STATION_RING_COLOR, STAR_RIM_COLOR, VIEW_LABEL_COLOR};
+    use crate::cockpit::{self, DANGER_COLOR};
     use crate::display::{Frame, TRANSPARENT};
     use crate::flight::scene::{Body, BodyKind, BODY_SRC_PLANET};
     use crate::flight::TransitionKind;
@@ -351,6 +357,53 @@ mod tests {
             frame.pixels()[y as usize * W + x as usize],
             STATION_RING_COLOR,
             "планета перекрыла кольцо-выход"
+        );
+    }
+
+    /// Свечение звезды красит и сцену, и надписи внутри главной рамки.
+    #[test]
+    fn view_tint_recolors_scene_and_label() {
+        let geom = cockpit::panel_geometry(W as u32, H as u32);
+        let view = geom.view();
+
+        let mut plain = Flight::new();
+        plain.open(PLANET);
+        let mut before = Frame::new(W, H);
+        plain.draw(&mut before, &geom, ZX_FONT);
+
+        // Берём конкретный белый пиксель подписи вида и проверяем тот же
+        // пиксель после фильтра. Первый залитый ряд глифа может быть не нулевым,
+        // поэтому позицию ищем по всему кадру, а не по фиксированной строке.
+        let label_pos = before
+            .pixels()
+            .iter()
+            .position(|&p| p == VIEW_LABEL_COLOR)
+            .expect("в кадре нет белой подписи вида");
+        assert!(view.contains(
+            (label_pos % W) as i32,
+            (label_pos / W) as i32,
+        ));
+
+        let mut tinted = Flight::new();
+        tinted.open(PLANET);
+        tinted.set_view_tint(Some(DANGER_COLOR));
+        let mut after = Frame::new(W, H);
+        tinted.draw(&mut after, &geom, ZX_FONT);
+
+        assert_eq!(
+            after.pixels()[label_pos],
+            DANGER_COLOR,
+            "надпись внутри окна не окрасилась цветом рамки"
+        );
+        assert!(
+            (view.y..view.y + view.h).all(|yy| (view.x..view.x + view.w).all(|xx| {
+                let p = after.pixels()[yy as usize * W + xx as usize];
+                p & 0xFF00_0000 == 0
+                    || (p != VIEW_LABEL_COLOR
+                        && p != STATION_RING_COLOR
+                        && p != STAR_RIM_COLOR)
+            })),
+            "внутри окна остались белые пиксели"
         );
     }
 }

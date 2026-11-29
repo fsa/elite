@@ -64,6 +64,38 @@ fn composite_takes_only_opaque_pixels() {
     f.composite_onto(&mut out, 4, 2, 3, 1);
 }
 
+/// Тонировка свечения: белый становится цветом рамки, яркость сохраняется.
+#[test]
+fn tint_rect_maps_white_to_target_color() {
+    const TARGET: u32 = 0xFF_FF_40_40;
+    let mut f = Frame::new(4, 1);
+    f.plot(0, 0, 0xFF_D7_D7_D7); // ZX-белый
+    f.plot(1, 0, 0xFF_FF_FF_FF); // чистый белый
+    f.plot(2, 0, 0xFF_00_00_00); // чёрный
+    f.plot(3, 0, 0x00_D7_D7_D7); // прозрачный
+
+    f.tint_rect(0, 0, 4, 1, TARGET);
+
+    assert_eq!(f.pixels()[0], TARGET, "ZX-белый не стал цветом рамки");
+    assert_eq!(f.pixels()[1], TARGET, "белый не стал цветом рамки");
+    assert_eq!(f.pixels()[2], 0xFF_00_00_00, "чёрный должен остаться чёрным");
+    assert_eq!(f.pixels()[3], 0x00_D7_D7_D7, "прозрачный пиксель не трогаем");
+}
+
+/// Фильтр действует только внутри отсечения.
+#[test]
+fn tint_rect_respects_clip() {
+    let mut f = Frame::new(3, 1);
+    f.plot(0, 0, 0xFF_D7_D7_D7);
+    f.plot(1, 0, 0xFF_D7_D7_D7);
+    f.plot(2, 0, 0xFF_D7_D7_D7);
+    f.set_clip(1, 0, 1, 1);
+    f.tint_rect(0, 0, 3, 1, 0xFFFF4040);
+    assert_eq!(f.pixels()[0], 0xFF_D7_D7_D7);
+    assert_eq!(f.pixels()[1], 0xFFFF4040);
+    assert_eq!(f.pixels()[2], 0xFF_D7_D7_D7);
+}
+
 /// Текст шрифтом ПЗУ рисуется увеличенным: каждый бит — квадрат scale x scale.
 #[test]
 fn draw_text_scales_glyph_pixels() {

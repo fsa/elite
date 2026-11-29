@@ -358,11 +358,18 @@ impl App<'_> {
             self.machine.release_joystick();
             self.pending_key = None;
             self.play_frame_audio(false);
-        } else if self.market_mission.is_some() {
-            // Нативный рынок на несколько кадров отдаёт Z80 клавишу `2`/`3`.
+        } else if self.mission_complete_prompt.is_some() {
+            // Пока игрок читает сообщение о сдаче миссии, Z80 стоит на экране
+            // капитана: ввод в игру не уходит, как и в диалоге миссии.
+            self.machine.release_all_keys();
+            self.machine.release_joystick();
+            self.pending_key = None;
+            self.play_frame_audio(false);
+        } else if self.mission_session.is_some() {
+            // Страница commander на несколько кадров отдаёт Z80 клавишу `2`/`3`.
             // Пока original показывает запрос миссии, эмулятор снова стоит:
             // ответ `Y/N` приходит из нативного диалога.
-            let ran = self.step_market_mission(z80_frames);
+            let ran = self.step_mission_session(z80_frames);
             emulator_ran = ran;
             self.play_frame_audio(ran);
         } else if self.station_native {
@@ -615,6 +622,16 @@ impl App<'_> {
                 }
                 Screen::Flight | Screen::Animation(_) => {
                     let g = cockpit::panel_geometry(game_w, game_h);
+                    // Один и тот же цвет свечения для рамки и для фильтра окна:
+                    // при активной миссии белое внутри вида становится красным.
+                    let cockpit_color = self.flight.cockpit_color(
+                        self.missions.nova_active(),
+                    );
+                    self.flight.set_view_tint(if cockpit_color == cockpit::FRAME_COLOR {
+                        None
+                    } else {
+                        Some(cockpit_color)
+                    });
                     self.flight.draw(&mut self.machine.hd, &g, ZX_FONT);
                     let values = {
                         // Панель читает тот же снимок прохода, что и flight:
@@ -647,7 +664,7 @@ impl App<'_> {
                         values
                     };
                     let style = cockpit::CockpitStyle {
-                        line: self.flight.cockpit_color(),
+                        line: cockpit_color,
                         bar: self.flight.cockpit_bar_color(),
                     };
                     self.cockpit.draw_with_geom_views(
@@ -694,8 +711,8 @@ impl App<'_> {
                 }
                 Screen::PilotStatus => {
                     self.status.open(&self.machine.mem, crate::status::KLADOV_STATUS);
-                    self.status
-                        .draw(&mut self.machine.hd, ZX_FONT, &self.state.missions);
+                    let notices = self.mission_notices();
+                    self.status.draw(&mut self.machine.hd, ZX_FONT, &notices);
                     self.draw_danger_half();
                     self.draw_jump_countdown();
                     if self.state.menu && self.save_screen.is_none() {
@@ -728,9 +745,7 @@ impl App<'_> {
                         self.state.is_docked(),
                         &self.state.system,
                     );
-                    if self.market_mission.is_none() {
-                        self.market.draw(&mut self.machine.hd, ZX_FONT);
-                    }
+                    self.market.draw(&mut self.machine.hd, ZX_FONT);
                     self.draw_danger_half();
                     self.draw_jump_countdown();
                     if self.state.menu && self.save_screen.is_none() {
@@ -790,6 +805,10 @@ impl App<'_> {
             }
         }
 
+        // Синее сообщение сдачи original показывается поверх страницы captain.
+        if self.mission_complete_prompt.is_some() {
+            crate::ui::mission::draw_completion(&mut self.machine.hd);
+        }
         // Диалог миссии — самый верхний слой: под ним остаётся экран original.
         if let Some(prompt) = self.mission_prompt {
             crate::ui::mission::draw_prompt(&mut self.machine.hd, prompt.accept, prompt.marines);
@@ -863,6 +882,7 @@ impl App<'_> {
                 &self.save_editor_input,
                 self.save_editor_name_editing,
                 &self.save_editor_name_input,
+                &self.state.missions,
             );
         }
         window.pre_present_notify();

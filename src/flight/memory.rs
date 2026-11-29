@@ -37,6 +37,18 @@ pub const Z80_IND_DANGER: usize = 0x7104;
 /// `PlayerGameOver`: `<>0` — корабль игрока погиб. Оригинал проигрывает
 /// анимацию гибели и уходит на заставку.
 pub const Z80_PLAYER_GAME_OVER: usize = 0x711F;
+/// `PilotMission1_1` (`0xD0BA`): первая миссия активна в полёте.
+///
+/// `sub_726C` ставит флаг при вылете с активной `PilotMission1`; `CorrData4Nova`
+/// по нему увеличивает радиус солнца (`SunRadiusNova`).
+pub const Z80_MISSION1_IN_FLIGHT: usize = 0xD0BA;
+/// `SunRadiusNova` (`0x7583`): радиус диска солнца в пикселях ZX-экрана.
+///
+/// `CorrData4Nova` прибавляет к нему по два на каждый проход `PrnSunPlanet`,
+/// пока активна первая миссия. Обычный радиус original вычисляет как
+/// `0xA00000 / z`; нативный рендер переводит пиксельный радиус обратно в
+/// координаты мира.
+pub const Z80_SUN_RADIUS_NOVA: usize = 0x7583;
 /// `JumpDocking`: `1` — прыжок/стыковка, `2` — межгалактический прыжок.
 pub const Z80_JUMP_DOCKING: usize = 0xD03F;
 /// `FlgJumpDocking`: `1`, пока идёт отсчёт и анимация прыжка/стыковки/вылета.

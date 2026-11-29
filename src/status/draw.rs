@@ -51,7 +51,7 @@ pub(super) fn layout(w: u32, h: u32) -> Layout {
 pub(super) fn draw(
     status: &Status,
     info: &Info,
-    missions: &MissionInfo,
+    notices: &[super::MissionNotice],
     f: &mut Frame,
     font: &[u8],
 ) {
@@ -63,6 +63,8 @@ pub(super) fn draw(
     let inner_w = (f.width as i32 - 2 * inner_x).max(0);
 
     // Имя командира — единственная строка по центру экрана.
+    // Заголовок и имя equipment сохраняют регистр оригинала: это его подписи,
+    // а не сообщения, которые мы пишем сами.
     let title = format!("COMMANDER {}", info.name);
     let tw = title.len() as i32 * 8 * ts as i32;
     let tx = inner_x + ((inner_w - tw) / 2).max(0);
@@ -89,21 +91,26 @@ pub(super) fn draw(
     y += row_h;
     row(f, y, "Rating", status.rating_text());
 
-    // Состояние миссий — продолжение снимка, пришедшего из `GameState`.
-    y += row_h;
-    for (label, value) in status.mission_rows(missions) {
-        row(f, y, label, &value);
-        y += row_h;
-    }
-
-    // Блок оборудования: пустая строка, белый заголовок и белый список —
-    // как в `Cmd_L_PilotInfo` (сразу после рейтинга).
-    let ix = x + EQUIP_INDENT * 8 * ts as i32;
+    // Блок оборудования отделён одной пустой строкой от основной информации,
+    // как в `Cmd_L_PilotInfo`: сообщения миссий больше не сдвигают его вниз.
     y += 2 * row_h;
+    let ix = x + EQUIP_INDENT * 8 * ts as i32;
     f.draw_text(font, x, y, "EQUIPMENT:", FRAME, ts);
     for item in &info.equipment {
         y += row_h;
         f.draw_text(font, ix, y, item, FRAME, ts);
+    }
+
+    // Все сообщения миссий собираются под оборудованием. Одна пустая строка
+    // отделяет их от списка, заголовок и подсказка идут подряд.
+    y += 2 * row_h;
+    for notice in notices {
+        f.draw_text(font, x, y, notice.title, notice.color, ts);
+        y += row_h;
+        if let Some(hint) = notice.hint {
+            f.draw_text(font, x, y, hint, notice.color, ts);
+            y += row_h;
+        }
     }
 
     // Рамка рисуется последней, чтобы не перекрывалась содержимым.

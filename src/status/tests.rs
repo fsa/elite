@@ -1,6 +1,7 @@
 //! Тесты экрана статуса пилота.
 
 use super::*;
+use crate::state::MissionInfo;
 
 /// Память с данными командира и галактикой (те же адреса, что у Кладова).
 fn fake_mem() -> Vec<u8> {
@@ -102,14 +103,14 @@ fn equipment_block_is_white_after_blank_line() {
     status.open(&mem, KLADOV_STATUS);
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &MissionInfo::default());
+    status.draw(&mut f, &font, &[]);
 
     let l = draw::layout(1024, 768);
     let x = l.margin + l.frame + 8 * l.text as i32;
     let row_h = l.line + l.line / 2;
-    let blank_y = l.first_row_y + 9 * row_h;
-    let heading_y = l.first_row_y + 10 * row_h;
-    let item_y = l.first_row_y + 11 * row_h;
+    let blank_y = l.first_row_y + 6 * row_h;
+    let heading_y = l.first_row_y + 7 * row_h;
+    let item_y = l.first_row_y + 8 * row_h;
     let width = f.width as usize;
     let px = |x: i32, y: i32| f.pixels()[y as usize * width + x as usize];
     // Строка между рейтингом и заголовком пустая.
@@ -231,7 +232,7 @@ fn draw_fills_layer_and_centers_title() {
     let status = opened();
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &MissionInfo::default());
+    status.draw(&mut f, &font, &[]);
     assert!(f.pixels().iter().all(|&p| p != 0), "layer not opaque");
 
     let l = draw::layout(1024, 768);
@@ -262,15 +263,14 @@ fn draw_fills_layer_and_centers_title() {
     assert!(lit > 500, "текста слишком мало: {lit}");
     if let Ok(path) = std::env::var("ELITE_DUMP_STATUS") {
         let mut g = Frame::new(1024, 768);
-        status.draw(&mut g, crate::font::ZX_FONT, &MissionInfo::default());
+        status.draw(&mut g, crate::font::ZX_FONT, &[]);
         crate::headless::write_ppm(&path, g.pixels(), 1024, 768);
     }
 }
 
-/// Строки миссий — только чтение полей снимка: пассажиры, ASP, Jammer и ранг.
+/// Все поля снимка доступны редактору отгрузок: пассажиры, ASP, Jammer, ранг.
 #[test]
 fn mission_rows_show_active_states() {
-    let status = opened();
     let m = MissionInfo {
         mission1_in_flight: 1,
         mission2: 1,
@@ -283,27 +283,79 @@ fn mission_rows_show_active_states() {
         cargo_found: 0xF082,
         ..Default::default()
     };
-    let rows = status.mission_rows(&m);
-    assert_eq!(rows[0].1, "1: passengers aboard; 2: active; 3: active");
-    assert_eq!(rows[1].1, "active, rank 3");
+    let rows: Vec<_> = m.rows().into_iter().map(|(k, v)| (k, v)).collect();
+    assert_eq!(rows.len(), 10, "в редакторе должны быть все поля MissionInfo");
+    assert_eq!(rows[0].1, "passengers aboard");
+    assert_eq!(rows[1].1, "1");
+    assert_eq!(rows[2].1, "active");
+    assert_eq!(rows[3].1, "active");
+    assert_eq!(rows[6].1, "active (82)");
+    assert_eq!(rows[9].1, "F082");
 }
 
 /// Завершённые миссии и конец войны распознаются по битам и значениям полей.
 #[test]
 fn mission_rows_show_completed_states() {
-    let status = opened();
     let m = MissionInfo {
         mission2: 3,
         ext_weapon: 0x09,
         targon_war: 0x01,
         ..Default::default()
     };
-    let rows = status.mission_rows(&m);
-    assert_eq!(rows[0].1, "1: completed; 2: destroyed; 3: completed");
-    assert_eq!(rows[1].1, "ended");
-    let empty = status.mission_rows(&MissionInfo::default());
-    assert_eq!(empty[0].1, "1: none; 2: none; 3: none");
-    assert_eq!(empty[1].1, "none");
+    let rows = m.rows();
+    assert_eq!(rows[0].1, "completed");
+    assert_eq!(rows[2].1, "destroyed");
+    assert_eq!(rows[3].1, "completed");
+    assert_eq!(rows[6].1, "ended (01)");
+    let empty = MissionInfo::default().rows();
+    assert_eq!(empty[0].1, "none");
+    assert_eq!(empty[2].1, "none");
+    assert_eq!(empty[3].1, "none");
+    assert_eq!(empty[6].1, "none (00)");
+}
+
+/// Сообщения миссий публикуются под оборудованием, а не рядом с основной
+/// информацией: предложение красное, сдача — то же название синим.
+#[test]
+fn mission_notices_are_drawn_below_equipment() {
+    let status = opened();
+    let font = crate::font::ZX_FONT;
+    let l = draw::layout(1024, 768);
+    let row_h = l.line + l.line / 2;
+    let equipment_y = l.first_row_y + 7 * row_h;
+    // Заголовок equipment на строке 7; список пуст; одна пустая строка перед
+    // сообщениями — значит первое сообщение начинается на строке 9.
+    let notice_y = l.first_row_y + (7 + 2 + status.info.equipment.len() as i32) * row_h;
+    let width = 1024usize;
+
+    let mut offer = Frame::new(1024, 768);
+    status.draw(&mut offer, font, &[MissionNotice::offer()]);
+    let red_above = offer.pixels()[..(notice_y as usize) * width]
+        .iter()
+        .filter(|&&p| p == 0xFFD7_0000)
+        .count();
+    let red_below = offer.pixels()[(notice_y as usize) * width..]
+        .iter()
+        .filter(|&&p| p == 0xFFD7_0000)
+        .count();
+    assert_eq!(red_above, 0, "предложение миссии сдвинуло блок оборудования");
+    assert!(red_below > 0, "красного предложения под оборудованием нет");
+
+    let mut unload = Frame::new(1024, 768);
+    status.draw(&mut unload, font, &[MissionNotice::unload()]);
+    let blue_above = unload.pixels()[..(notice_y as usize) * width]
+        .iter()
+        .filter(|&&p| p == 0xFF00_00D7)
+        .count();
+    let blue_below = unload.pixels()[(notice_y as usize) * width..]
+        .iter()
+        .filter(|&&p| p == 0xFF00_00D7)
+        .count();
+    assert_eq!(blue_above, 0, "синее сообщение залезло в основную информацию");
+    assert!(blue_below > 0, "синего сообщения о сдаче нет");
+
+    // Заголовок сообщения — в нижней части экрана, после equipment.
+    assert!(notice_y > equipment_y, "сообщение не перенесено вниз");
 }
 
 /// Закрытый экран не мешает игре: `close` только снимает флаг.

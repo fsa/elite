@@ -8,9 +8,9 @@ use crate::render3d::{ENGINE_IDLE, Rotation, ShipTint};
 use crate::shipdata::{self, Ship};
 
 use super::memory::{
-    self, z80_in_free_space, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE, Z80_OBJ_SLOT0,
-    Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG, Z80_SLOT_SIZE,
-    Z80_SUN_CRD,
+    self, z80_in_free_space, Z80_MISSION1_IN_FLIGHT, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE,
+    Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG,
+    Z80_SLOT_SIZE, Z80_SUN_CRD, Z80_SUN_RADIUS_NOVA,
 };
 use super::rng::Rng;
 
@@ -27,6 +27,12 @@ use super::palette::{sun_tint, CYAN, SUN_COLOR};
 /// ≈108 px в окне 256x128. Фокус `1.15 * высота_вида` переводит это в
 /// `R = (108/128) * 96000 / 1.15 ≈ 70000`.
 pub(super) const SUN_RADIUS: f32 = 70_000.0;
+/// Перевод пиксельного радиуса `SunRadiusNova` в координаты мира.
+///
+/// Original считает радиус диска как `0xA00000 / z`, а калиброванный радиус
+/// `SUN_RADIUS` соответствует этому же значению. Поэтому `SunRadiusNova * z /
+/// NOVA_PIXEL_SCALE` даёт тот же экранный размер при любом разрешении.
+const NOVA_PIXEL_SCALE: f32 = 0xA0_0000 as f32 / SUN_RADIUS;
 /// Радиус планеты. Меньше калиброванного радиуса оригинала: планета
 /// рисуется сплошной заливкой, поэтому при том же радиусе заливала бы почти
 /// весь вид. Такой диск читается как планета, а не как стена.
@@ -237,6 +243,14 @@ pub(super) fn build(
     // рисуются. Координаты там всё ещё меняются для компаса, но при перехвате
     // таргонами остаются от покинутой системы: нативный диск заливал бы весь вид.
     if !z80_in_free_space(mem) {
+        // При активной первой миссии `CorrData4Nova` на каждом проходе
+        // `PrnSunPlanet` увеличивает радиус солнца. Берём уже посчитанный original
+        // пиксельный радиус: нативный рендер не решает, когда звезда «взросла».
+        let nova_px = if mem.get(Z80_MISSION1_IN_FLIGHT).copied().unwrap_or(0) != 0 {
+            mem.get(Z80_SUN_RADIUS_NOVA).copied().unwrap_or(0)
+        } else {
+            0
+        };
         push_z80_celestial(
             &mut bodies,
             mem,
@@ -245,6 +259,7 @@ pub(super) fn build(
             BodyKind::Sun,
             SUN_RADIUS,
             sun_color,
+            nova_px,
         );
         push_z80_celestial(
             &mut bodies,
@@ -254,6 +269,7 @@ pub(super) fn build(
             BodyKind::Planet,
             PLANET_RADIUS,
             planet_color,
+            0,
         );
     }
 
@@ -375,10 +391,20 @@ fn push_z80_celestial(
     kind: BodyKind,
     radius: f32,
     color: u32,
+    nova_px: u8,
 ) {
     if addr + 9 > mem.len() {
         return;
     }
+    let z = memory::read_signed24(&mem[addr + 6..addr + 9]);
+    // `SunRadiusNova` уже содержит увеличенный радиус в пикселях ZX. Переводим его
+    // обратно в единицы координат, чтобы экранный размер совпадал с original
+    // и при другом разрешении окна.
+    let radius = if kind == BodyKind::Sun && nova_px != 0 {
+        (nova_px as f32 * z.abs() / NOVA_PIXEL_SCALE).max(1.0)
+    } else {
+        radius
+    };
     bodies.push(Body {
         source,
         kind,
@@ -386,7 +412,7 @@ fn push_z80_celestial(
         pos: [
             memory::read_signed24(&mem[addr..addr + 3]),
             memory::read_signed24(&mem[addr + 3..addr + 6]),
-            memory::read_signed24(&mem[addr + 6..addr + 9]),
+            z,
         ],
         rot: Rotation::identity(),
         radius,

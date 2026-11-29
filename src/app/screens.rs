@@ -2,25 +2,23 @@
 
 use winit::keyboard::KeyCode;
 
-use super::{App, MarketMission, MarketMissionStep, MissionPrompt, StationNativePending};
+use super::{
+    App, MissionCompletePrompt, MissionPrompt, MissionSession, MissionSessionStep,
+    StationNativePending,
+};
 use crate::equip;
 use crate::flight;
 use crate::galaxy;
 use crate::hdmap;
 use crate::keys::matrix_pos;
 use crate::market;
+use crate::mission;
 use crate::native;
 use crate::status;
 use crate::world;
 
-/// Диапазон PC цикла ожидания `Y/N` в `sub_E1F7` (`loc_E1FD`..`ret`).
-const MISSION_PROMPT_PC: std::ops::RangeInclusive<u16> = 0xE1FD..=0xE205;
-/// `PressKeyPrnSymbol`: original ждёт не-`0xFF` в этом байте.
-const PRESS_KEY_SYMBOL: usize = 0xFC0D;
 /// PC команды `ld a,(PressKeyPrnSymbol)` в цикле `sub_E1F7`.
 const MISSION_PROMPT_READ_PC: u16 = 0xE1FD;
-/// Сколько кадров ждать запроса миссии/выхода в инвентарь.
-const MISSION_WAIT_FRAMES: u16 = 30;
 /// Перехват чтения `PressKeyPrnSymbol` в цикле `sub_E1F7`.
 ///
 /// Обычный опрос матрицы успевает перезаписать символ до того, как Z80
@@ -53,8 +51,9 @@ impl App<'_> {
         self.pending_flight = None;
         self.pending_launch = false;
         self.pending_key = None;
-        self.market_mission = None;
+        self.mission_session = None;
         self.mission_prompt = None;
+        self.mission_complete_prompt = None;
         self.machine.mission_answer = 0xFF;
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
     }
@@ -637,6 +636,14 @@ impl App<'_> {
         let mem = &self.machine.mem;
         if mem.get(flight::Z80_JUMP_COUNTDOWN).copied().unwrap_or(0) > 0 {
             self.saw_jump_countdown = true;
+            // Следующая станция должна предложить сдачу пассажиров, даже если
+            // original переписал свои флаги по другой ветке во время перелёта.
+            self.missions.note_jump();
+            // Защёлка нужна уже во время отсчёта: original обнулит флаги миссии
+            // перед тоннелем, но ролик останется красным до своего конца.
+            if self.missions.nova_active() {
+                self.missions.hold_nova();
+            }
         } else if !flight::z80_in_transition(mem) {
             self.saw_jump_countdown = false;
         }
@@ -646,6 +653,11 @@ impl App<'_> {
     pub(super) fn sync_emulator_transition_lock(&mut self) {
         if !flight::z80_in_transition(&self.machine.mem) {
             self.emulator_transition_lock = false;
+            // Красный должен дожить и до конца нативного тоннеля: живые флаги Z80
+            // сбрасываются раньше, чем `Flight` закрывает свою анимацию.
+            if self.flight.transition_kind().is_none() {
+                self.missions.release_nova();
+            }
         }
     }
 
@@ -663,6 +675,14 @@ impl App<'_> {
         let mem = &self.machine.mem;
         if !flight::z80_in_transition(mem) {
             return;
+        }
+        // При нативном принятии миссии снимок сцены ещё может не знать о новом
+        // `PilotMission1`; читаем те же поля через прослойку состояния и из
+        // живой памяти, чтобы не терять красный на старте перехода.
+        if self.missions.nova_active()
+            || crate::state::MissionInfo::from_memory(mem).mission1_active()
+        {
+            self.missions.hold_nova();
         }
         let countdown = mem.get(flight::Z80_JUMP_COUNTDOWN).copied().unwrap_or(0);
         let intergalactic = mem.get(flight::Z80_JUMP_DOCKING).copied() == Some(2);
@@ -786,6 +806,26 @@ impl App<'_> {
         self.native_screen_opened();
     }
 
+    /// Спросить компонент, ждёт ли original сообщение миссии. Возвращает событие
+    /// уже acknowledgement-ным: повторно его показывать не нужно.
+    pub(super) fn poll_z80_mission_message(&mut self) -> Option<mission::MissionMessage> {
+        let pc = self.machine.cpu.pc;
+        let sp = self.machine.cpu.sp;
+        self.missions.observe_z80(pc, sp, &self.machine.mem);
+        let message = self.missions.take_message()?;
+        self.missions.acknowledge(message);
+        Some(message)
+    }
+
+    /// Подтвердить синее окно благодарности: следующий кадр сеанса передаст
+    /// original клавишу и завершит сдачу миссии.
+    pub(super) fn acknowledge_mission_completion(&mut self) {
+        self.mission_complete_prompt = None;
+        if let Some(session) = self.mission_session.as_mut() {
+            session.step = MissionSessionStep::DismissMessage;
+        }
+    }
+
     /// Выключить нативный показ экрана цен.
     pub(super) fn close_market(&mut self) {
         self.market.disable();
@@ -793,115 +833,150 @@ impl App<'_> {
         self.pending_key = None;
     }
 
-    /// Начать короткий сеанс миссионных проверок из нативного рынка.
+    /// Что сейчас доступно на странице commander по `Y`.
     ///
-    /// Нативный слой не решает, выдаст ли миссию original: он только видит,
-    /// что первая миссия ещё не взята и трюм не занят пассажирами. Саму зону
-    /// боев и ранг проверяет `GoMission1` на Z80 после клавиши `2`/`3`.
-    pub(super) fn start_market_mission(&mut self, buy: bool) -> bool {
-        if self.market_mission.is_some()
+    /// Читаем живые байты: снимок `GameState` собирается в конце прохода
+    /// `GameMain`, а флаги миссии меняются и загрузкой, и нативными экранами.
+    /// Копия компонента нужна, чтобы проверка не сдвинула его очередь
+    /// сообщений и защёлки нативным диалогам.
+    pub(super) fn mission_action(&self) -> Option<status::MissionAction> {
+        if self.mission_session.is_some()
+            || self.mission_prompt.is_some()
+            || self.mission_complete_prompt.is_some()
             || self.menu
             || self.machine.intro_seen
-            || !self.station_native
             || !flight::z80_is_docked(&self.machine.mem)
         {
-            return false;
+            return None;
         }
-        let mem = self.machine.game_state();
-        let mission1 = mem.get(0xD081).copied().unwrap_or(0);
-        let ext = mem.get(0xD0B0).copied().unwrap_or(0);
-        // `GoMission1` → `TestPilotInZoneCombat` → `TestPilotInZoneWar`
-        // сразу возвращают CY=0 вне первой галактики и до начала войны.
-        let galaxy = mem.get(0xD06A).copied().unwrap_or(0);
-        let war = mem.get(0xD08F).copied().unwrap_or(0);
-        if mission1 != 0 || ext & 0x20 != 0 || galaxy != 0 || war < 2 {
+        let mut missions = self.missions.clone();
+        missions.update(&self.machine.mem);
+        if missions.thanks_available() {
+            Some(status::MissionAction::Unload)
+        } else if missions.offer_available() {
+            Some(status::MissionAction::Offer)
+        } else {
+            None
+        }
+    }
+
+    /// Сообщения миссий для нижней части страницы commander.
+    ///
+    /// Пока это две фазы первой миссии; список оставлен общим, чтобы другие
+    /// сообщения публиковались там же, а не рядом с основной информацией.
+    pub(super) fn mission_notices(&self) -> Vec<status::MissionNotice> {
+        match self.mission_action() {
+            Some(status::MissionAction::Offer) => vec![status::MissionNotice::offer()],
+            Some(status::MissionAction::Unload) => vec![status::MissionNotice::unload()],
+            None => Vec::new(),
+        }
+    }
+
+    /// Начать сеанс с клавишей `2` (взять миссию) или `3` (высадить пассажиров)
+    /// по `Y` на странице commander.
+    pub(super) fn start_mission_session(&mut self, action: status::MissionAction) -> bool {
+        if self.mission_action() != Some(action) {
             return false;
         }
         self.machine.mission_answer = 0xFF;
         self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
-        self.market_mission = Some(MarketMission {
-            buy,
-            step: MarketMissionStep::Press,
+        self.mission_session = Some(MissionSession {
+            step: MissionSessionStep::Press,
+            action,
             accept: true,
-            frames: 0,
+            original_thanks: false,
         });
-        self.pending_key = matrix_pos(if buy {
-            KeyCode::Digit2
-        } else {
-            KeyCode::Digit3
+        self.pending_key = matrix_pos(match action {
+            status::MissionAction::Offer => KeyCode::Digit2,
+            status::MissionAction::Unload => KeyCode::Digit3,
         });
         true
     }
 
     /// Один кадр сеанса. Возвращает `true`, если Z80 исполнялся.
-    pub(super) fn step_market_mission(&mut self, z80_frames: u64) -> bool {
-        let Some(mut session) = self.market_mission else {
+    pub(super) fn step_mission_session(&mut self, z80_frames: u64) -> bool {
+        let Some(mut session) = self.mission_session else {
             return false;
         };
-        if z80_frames == 0 && session.step != MarketMissionStep::Prompt {
+        if z80_frames == 0 && session.step != MissionSessionStep::Prompt {
             return false;
         }
         match session.step {
-            MarketMissionStep::Press => {
+            MissionSessionStep::Press => {
                 // Один короткий импульс: original не должен обработать клавишу
-                // несколько раз и сам уйти в обычную торговлю.
+                // несколько раз и уйти в обычную торговлю.
                 self.forward_pending_key();
                 self.machine.run_frames(1);
                 self.machine.release_all_keys();
-                session.step = MarketMissionStep::WaitPrompt;
-                session.frames = 0;
+                session.step = MissionSessionStep::ShowMessage;
             }
-            MarketMissionStep::WaitPrompt => {
+            MissionSessionStep::ShowMessage => {
                 self.machine.release_all_keys();
                 self.machine.run_frames(1);
-                session.frames += 1;
-                if self.at_mission_prompt() {
-                    let marines = self.machine.mem[0xD062] >= 0x84;
-                    self.mission_prompt = Some(MissionPrompt {
-                        accept: true,
-                        marines,
-                    });
-                    session.step = MarketMissionStep::Prompt;
-                } else if session.frames >= MISSION_WAIT_FRAMES {
-                    // Миссии нет: original успел открыть обычное меню. `L`
-                    // закрывает его, а сделку применяет нативный экран.
-                    self.pending_key = matrix_pos(KeyCode::KeyL);
-                    self.forward_pending_key();
-                    self.machine.run_frames(2);
-                    self.machine.release_all_keys();
-                    self.apply_market_trade(session.buy);
-                    self.end_market_mission();
-                    return true;
+                // Триггер перенесён на captain-экран: original уже не показывает
+                // свой вопрос, поэтому текст рисует натив. Если original всё же
+                // дошёл до сообщения сдачи, запоминаем это, чтобы закрыть его
+                // цикл ожидания клавиши.
+                if self.poll_z80_mission_message() == Some(mission::MissionMessage::RefugeeThanks) {
+                    session.original_thanks = true;
+                }
+                let marines = self.missions.marines();
+                match session.action {
+                    status::MissionAction::Offer => {
+                        self.mission_prompt = Some(MissionPrompt {
+                            accept: true,
+                            marines,
+                        });
+                        session.step = MissionSessionStep::Prompt;
+                    }
+                    status::MissionAction::Unload => {
+                        self.mission_complete_prompt = Some(MissionCompletePrompt);
+                        session.step = MissionSessionStep::DismissMessage;
+                    }
                 }
             }
-            MarketMissionStep::Prompt => {
-                // Диалог ждёт ответа: Z80 стоит в цикле `sub_E1F7`.
+            MissionSessionStep::Prompt => {
+                // Диалог ждёт ответа: Z80 стоит или заморожен нативом.
                 return false;
             }
-            MarketMissionStep::Answer => {
+            MissionSessionStep::Answer => {
                 self.machine.release_all_keys();
                 // Ответ уже лежит в `Spectrum::mission_answer`: хук подставит его вместо
                 // чтения `PressKeyPrnSymbol` в цикле `sub_E1F7`.
                 self.machine.mission_answer = if session.accept { 0x59 } else { 0x4E };
                 self.machine.run_frames(1);
-                session.step = MarketMissionStep::WaitInventory;
-                session.frames = 0;
-            }
-            MarketMissionStep::WaitInventory => {
-                self.machine.release_all_keys();
-                self.machine.run_frames(1);
-                session.frames += 1;
-                if self.machine.mem[flight::Z80_WHAT_ON_SCREEN]
-                    == flight::Z80_SCREEN_INVENTORY
-                    || session.frames >= MISSION_WAIT_FRAMES
-                {
-                    self.end_market_mission();
-                    self.open_inventory();
-                    return true;
+                let mut missions = self.missions.clone();
+                missions.update(&self.machine.mem);
+                if session.accept {
+                    missions.board_refugees(&mut self.machine.mem);
+                } else {
+                    missions.decline_offer(&mut self.machine.mem);
                 }
+                self.missions = missions;
+                self.machine.invalidate_game_snapshot();
+                self.end_mission_session();
+                self.open_status();
+                return true;
+            }
+            MissionSessionStep::DismissMessage => {
+                self.machine.release_all_keys();
+                if session.original_thanks {
+                    // Original сам записал сдачу и ждёт клавиши в `sub_E1F7`.
+                    self.machine.mission_answer = 0x0D;
+                    self.machine.run_frames(1);
+                }
+                let mut missions = self.missions.clone();
+                missions.update(&self.machine.mem);
+                missions.complete_delivery(&mut self.machine.mem);
+                self.missions = missions;
+                self.machine.invalidate_game_snapshot();
+                self.missions.release_nova();
+                self.end_mission_session();
+                self.open_status();
+                return true;
             }
         }
-        self.market_mission = Some(session);
+        self.mission_session = Some(session);
         true
     }
 
@@ -910,43 +985,24 @@ impl App<'_> {
         if let Some(prompt) = self.mission_prompt.as_mut() {
             prompt.accept = accept;
         }
-        if let Some(session) = self.market_mission.as_mut() {
+        if let Some(session) = self.mission_session.as_mut() {
             session.accept = accept;
-            session.step = MarketMissionStep::Answer;
+            session.step = MissionSessionStep::Answer;
         }
     }
 
     /// Завершить сеанс и снять перехват чтения символа ответа.
-    fn end_market_mission(&mut self) {
+    fn end_mission_session(&mut self) {
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
         self.machine.mission_answer = 0xFF;
         self.mission_prompt = None;
-        self.market_mission = None;
+        self.mission_session = None;
     }
 
     /// Переключить подсветку в диалоге стрелками.
     pub(super) fn toggle_mission_prompt(&mut self) {
         if let Some(prompt) = self.mission_prompt.as_mut() {
             prompt.accept = !prompt.accept;
-        }
-    }
-
-    /// Original стоит в цикле ожидания символа `sub_E1F7`.
-    fn at_mission_prompt(&self) -> bool {
-        MISSION_PROMPT_PC.contains(&self.machine.cpu.pc)
-            && self.machine.mem.get(PRESS_KEY_SYMBOL).copied() == Some(0xFF)
-    }
-
-    /// Применить сделку нативным экраном, когда миссионный сеанс её не выполнил.
-    fn apply_market_trade(&mut self, buy: bool) {
-        let docked = flight::z80_is_docked(&self.machine.mem);
-        let system = self.state.system.clone();
-        self.market
-            .refresh(&self.machine.mem, market::KLADOV_MARKET, docked, &system);
-        if buy {
-            self.market.buy(&mut self.machine.mem, docked);
-        } else {
-            self.market.sell(&mut self.machine.mem, docked);
         }
     }
 

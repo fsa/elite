@@ -206,6 +206,11 @@ pub struct Flight {
     planet_color: u32,
     /// Цвет системы на карте галактики — оттенок почти белой звезды.
     system_color: u32,
+    /// Свечение звезды: цвет, которым тонируется весь вид. `None` — фильтр выключен.
+    ///
+    /// Ставится приложением из цвета рамки кокпита, поэтому белые пиксели
+    /// сцены и надписей внутри окна становятся того же цвета, что и рамка.
+    view_tint: Option<u32>,
     /// Нативная анимация вылета/прыжка/стыковки вместо ZX-ролика.
     transition: TransitionState,
     /// Хвост гиперпрыжка: живая память уже сбросила флаги перехода, а снимок
@@ -259,6 +264,7 @@ impl Flight {
             star_interval: 1.0 / 5.5,
             planet_color: PLANET_COLOR,
             system_color: 0,
+            view_tint: None,
             transition: TransitionState::new(),
             post_warp_view_hold: false,
             docking_blackout: false,
@@ -300,6 +306,7 @@ impl Flight {
         self.transition.reset();
         self.post_warp_view_hold = false;
         self.docking_blackout = false;
+        self.view_tint = None;
         self.combat.reset();
         self.explosions.reset();
         self.teleports.reset();
@@ -959,9 +966,22 @@ impl Flight {
         self.stars.render(alpha)
     }
 
-    /// Цвет рамки кокпита: белый, при попадании — красный.
-    pub fn cockpit_color(&self) -> u32 {
-        if self.combat.damage_flash > 0.0 {
+    /// Включить тонировку всего вида цветом свечения звезды.
+    ///
+    /// Обычно цвет берётся из [`Self::cockpit_color`]: при активной миссии
+    /// белое внутри окна становится красным, как рамка кокпита. `None` возвращает
+    /// обычную палитру.
+    pub fn set_view_tint(&mut self, color: Option<u32>) {
+        self.view_tint = color;
+    }
+
+    /// Цвет рамки кокпита: белый, при попадании или в первой миссии — красный.
+    ///
+    /// Original красит кокпит в красный на всё время первой миссии: `sub_725C`
+    /// проверяет `PilotMission1`. Нативный вид повторяет этот эффект тем же
+    /// цветом, что и вспышка попадания, не подменяя боевую логику.
+    pub fn cockpit_color(&self, mission1_active: bool) -> u32 {
+        if mission1_active || self.combat.damage_flash > 0.0 {
             cockpit::DANGER_COLOR
         } else {
             cockpit::FRAME_COLOR

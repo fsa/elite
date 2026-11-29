@@ -207,6 +207,7 @@ pub(crate) fn draw_save_editor_fullscreen(
     input: &str,
     name_editing: bool,
     name_input: &str,
+    missions: &crate::state::MissionInfo,
 ) {
     if save_data.is_empty() {
         return;
@@ -257,6 +258,15 @@ pub(crate) fn draw_save_editor_fullscreen(
     draw_field(out, &mut y, "R2 RAW", &format!("{:02X}", r2), edit_sel == 9, scale);
     draw_field(out, &mut y, "BAY (t)", &format!("{}", b(0x28)), edit_sel == 10, scale);
     draw_field(out, &mut y, "FRONT LASER", &format!("{}", b(0x29)), edit_sel == 11, scale);
+
+    // Полное состояние миссий в редакторе: эти поля не редактируются, но дают
+    // текущую картину отгрузки, включая флаги вне 102-байтового блока.
+    y += 6;
+    draw_text(out, out_w, out_h, left, y, "--- MISSIONS ---", CYAN, CYAN, scale);
+    y += (8 * scale as i32) + 6;
+    for (label, value) in missions.rows() {
+        draw_field(out, &mut y, label, &value, false, scale);
+    }
 
     y += 6;
     if name_editing {

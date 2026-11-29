@@ -29,6 +29,7 @@ use crate::hdmap;
 use crate::inventory;
 use crate::machine::Spectrum;
 use crate::market;
+use crate::mission;
 use crate::sfx;
 use crate::splash;
 use crate::state::{Animation, GameState, Location, OriginalScreen, Screen};
@@ -67,30 +68,31 @@ enum StationNativePending {
     Screen,
 }
 
-/// Фаза короткого сеанса, в котором нативный рынок даёт оригиналу выполнить
-/// миссионные проверки клавишами `2`/`3`.
+/// Фаза короткого сеанса, в котором страница commander переносит триггер
+/// миссии: original получает клавишу `2`/`3`, а текст показывает натив.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MarketMissionStep {
+enum MissionSessionStep {
     /// Отправить `2`/`3` в матрицу Z80.
     Press,
-    /// Ждать, пока original дойдёт до запроса `Y/N` (`sub_E1F7`).
-    WaitPrompt,
-    /// Запрос начался: Z80 стоит в цикле ожидания, показан нативный диалог.
+    /// Дождаться сообщения original и показать нативный диалог.
+    ShowMessage,
+    /// Диалог ждёт ответа `Y/N`.
     Prompt,
-    /// Ответ принят в диалоге, клавиша `Y`/`N` уже отдана эмулятору.
+    /// Ответ принят: передать его original и применить посадку/отказ.
     Answer,
-    /// Ждать выхода original в инвентарь (`WhatOnScreen = 0x0C`).
-    WaitInventory,
+    /// Окно благодарности закрыто: завершить сдачу.
+    DismissMessage,
 }
 
-/// Сеанс выдачи/сдачи первой миссии из нативного рынка.
+/// Сеанс выдачи/сдачи первой миссии, начатый с нативной страницы commander.
 #[derive(Clone, Copy)]
-struct MarketMission {
-    buy: bool,
-    step: MarketMissionStep,
+struct MissionSession {
+    step: MissionSessionStep,
+    action: crate::status::MissionAction,
     /// Ответ нативного диалога: `true` — `Y`.
     accept: bool,
-    frames: u16,
+    /// Original сам дошёл до сообщения сдачи: нужно закрыть его цикл клавишей.
+    original_thanks: bool,
 }
 
 /// Нативный диалог `Y/N`, показанный поверх оригинального экрана миссии.
@@ -101,6 +103,11 @@ struct MissionPrompt {
     /// Ранг определяет текст original: беженцы или десант.
     marines: bool,
 }
+
+/// Синее окно original после доставки пассажиров: «You Have Saved Our Lives!».
+/// Нативный слой показывает его по `Y` на странице commander.
+#[derive(Clone, Copy)]
+struct MissionCompletePrompt;
 
 /// Частота кадров ZX Spectrum: 50 кадров в секунду (кадр каждые 20 мс).
 const Z80_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
@@ -147,6 +154,9 @@ struct App<'a> {
     /// Централизованное состояние игры (место игрока, текущий экран, меню).
     /// Нативные компоненты читают его вместо прямых обращений к эмулятору.
     state: GameState,
+    /// Компонент миссий: признак Nova и сообщения маркета. Нативные экраны
+    /// читают только его, не разбирая биты original сами.
+    missions: mission::Missions,
     /// Открыто ли меню паузы (Esc) — игра не выполняется.
     menu: bool,
     /// Отдельная нативная карта галактики (F6) — заменяет экран игры.
@@ -214,10 +224,12 @@ struct App<'a> {
     /// После кадра эмулятора открыть нативный экран цен: сначала игра
     /// должна обработать `K` и перейти в режим рынка.
     pending_market: bool,
-    /// Идёт короткий сеанс миссионных проверок original из нативного рынка.
-    market_mission: Option<MarketMission>,
+    /// Идёт короткий сеанс миссионных проверок original со страницы commander.
+    mission_session: Option<MissionSession>,
     /// Нативный диалог `Y/N` поверх экрана миссии Z80.
     mission_prompt: Option<MissionPrompt>,
+    /// Сообщение об успешной сдаче первой миссии (синее окно original).
+    mission_complete_prompt: Option<MissionCompletePrompt>,
     /// Экран полёта (F1) — нативный рендер по данным Z80. Пока он активен,
     /// окно занимает вид из кабины и нативная приборная панель; эмулятор
     /// продолжает работать и задаёт мир, поэтому ввод идёт в игру.
@@ -339,6 +351,7 @@ impl<'a> App<'a> {
             && !flight::z80_in_cockpit(&machine.mem);
         let mut app = Self {
             state: GameState::default(),
+            missions: mission::Missions::default(),
             machine,
             opts,
             audio: audio::start_output(opts.mute),
@@ -372,8 +385,9 @@ impl<'a> App<'a> {
             loading,
             market: market::Market::new(),
             pending_market: false,
-            market_mission: None,
+            mission_session: None,
             mission_prompt: None,
+            mission_complete_prompt: None,
             flight: flight::Flight::new(),
             was_at_station,
             splash: splash::Splash::with_debug(opts.debug),
@@ -610,6 +624,9 @@ impl<'a> App<'a> {
             // живой памяти в середине кадра: нативный слой не привязан к Z80.
             missions: crate::state::MissionInfo::from_memory(self.machine.game_state()),
         };
+        // Компонент миссий читает тот же снимок: сообщения и красный кокпит
+        // не зависят от фазы кадра Z80.
+        self.missions.update(self.machine.game_state());
         // Нативный радар — только зеркало включённого в эмуляторе режима.
         self.radar_view = flight::z80_radar_view(&self.machine.mem);
     }
