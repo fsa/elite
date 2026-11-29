@@ -5,10 +5,10 @@ use crate::display::Frame;
 use super::geometry::{CockpitGeom, LINE, Rect};
 use super::palette::CockpitStyle;
 
-/// Обвести главную рамку и рамку нижней части.
+/// Обвести главную рамку и рамку нижней части разными цветами.
 pub(super) fn draw(f: &mut Frame, g: &CockpitGeom, style: CockpitStyle) {
     stroke_rect(f, g.main_frame(), LINE, style.line);
-    stroke_rect(f, g.panel_frame(), LINE, style.line);
+    stroke_rect(f, g.panel_frame(), LINE, style.panel_line);
 }
 
 /// Обвести прямоугольник `r` рамкой толщиной `t`.

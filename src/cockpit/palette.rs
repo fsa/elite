@@ -29,10 +29,17 @@ pub const MISSILE_TARGET_GREEN: u32 = 0xFF00_D700;
 /// Красная клетка захваченной цели (`Missile1 == 2`, ZX paper 2).
 pub const MISSILE_LOCK_RED: u32 = BAR_RED;
 
-/// Цвета кокпита: линии/индикаторы и фон длинных клеток.
+/// Цвета кокпита: линии рамки вида, линии панели и фон длинных клеток.
+///
+/// `line` и `panel_line` разделены намеренно: во время первой миссии рамка
+/// обзорного окна красная, а нижняя панель остаётся белой и краснеет только
+/// на вспышку попадания.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CockpitStyle {
+    /// Цвет главной рамки вокруг обзорного окна.
     pub line: u32,
+    /// Цвет рамки и линий нижней панели.
+    pub panel_line: u32,
     pub bar: u32,
 }
 
@@ -40,6 +47,7 @@ impl CockpitStyle {
     /// Обычный корабль и заставка: белые линии, красные полосы.
     pub const NORMAL: CockpitStyle = CockpitStyle {
         line: FRAME_COLOR,
+        panel_line: FRAME_COLOR,
         bar: BAR_RED,
     };
     /// Вылет со спасательной капсулой: белые линии, фиолетовые полосы.
@@ -49,6 +57,7 @@ impl CockpitStyle {
     #[allow(dead_code)]
     pub const ESCAPE_POD: CockpitStyle = CockpitStyle {
         line: FRAME_COLOR,
+        panel_line: FRAME_COLOR,
         bar: BAR_MAGENTA,
     };
 }

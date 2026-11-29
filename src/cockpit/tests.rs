@@ -1563,6 +1563,7 @@ fn cockpit_line_color_can_change() {
         &font,
         CockpitStyle {
             line: DANGER_COLOR,
+            panel_line: DANGER_COLOR,
             bar: BAR_RED,
         },
         &values(MISSILE_SLOTS as u8),
@@ -1577,6 +1578,39 @@ fn cockpit_line_color_can_change() {
     assert_eq!(
         f.pixels()[panel.y as usize * 1280 + panel.x as usize],
         DANGER_COLOR
+    );
+}
+
+/// Во время миссии только рамка вида красная, панель остаётся белой.
+#[test]
+fn panel_lines_can_stay_white_while_main_frame_is_red() {
+    let mut f = Frame::new(1280, 960);
+    let font = font();
+    Cockpit::new().draw(
+        &mut f,
+        &font,
+        CockpitStyle {
+            line: DANGER_COLOR,
+            panel_line: FRAME_COLOR,
+            bar: BAR_RED,
+        },
+        &values(MISSILE_SLOTS as u8),
+    );
+    let g = panel_geometry(1280, 960);
+    let main = g.main_frame();
+    let panel = g.panel_frame();
+    assert_eq!(
+        f.pixels()[main.y as usize * 1280 + main.x as usize],
+        DANGER_COLOR
+    );
+    assert_eq!(
+        f.pixels()[panel.y as usize * 1280 + panel.x as usize],
+        FRAME_COLOR
+    );
+    let separator = g.row_separator(0);
+    assert_eq!(
+        f.pixels()[separator.y as usize * 1280 + separator.x as usize],
+        FRAME_COLOR
     );
 }
 

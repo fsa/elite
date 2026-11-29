@@ -175,15 +175,19 @@ impl Cockpit {
             );
         }
         // Главная рамка вокруг вида и отдельная рамка нижней части с
-        // отступом от неё.
+        // отступом от неё: миссия красит только первую.
         frame::draw(f, g, style);
-        table::draw(f, g, style);
-        labels::draw(f, g, font, style.line);
-        indicators::draw(f, g, style, values);
+        let panel = CockpitStyle {
+            line: style.panel_line,
+            ..style
+        };
+        table::draw(f, g, panel);
+        labels::draw(f, g, font, panel.line);
+        indicators::draw(f, g, panel, values);
         danger::draw(f, g, values);
-        compass::draw(f, g, style, values, compass_view);
-        radar::draw_view(f, g, style, values, radar_view);
-        status::draw(f, g, style, values);
+        compass::draw(f, g, panel, values, compass_view);
+        radar::draw_view(f, g, panel, values, radar_view);
+        status::draw(f, g, panel, values);
     }
 }
 

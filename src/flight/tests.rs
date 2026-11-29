@@ -1,6 +1,7 @@
 //! Тесты экрана полёта и его подсистем.
 
 use super::*;
+use crate::cockpit::{DANGER_COLOR, FRAME_COLOR};
 use crate::render3d::{ENGINE_IDLE, Rotation, Screen};
 
 use super::explosions::EXPLOSION_TIME;
@@ -3309,4 +3310,22 @@ fn repeated_launch_stale_snapshot_does_not_trigger_j_drive() {
     game_tick(&mut scene);
     f.sync_from_z80(&scene);
     assert!(f.stars.boost, "настоящий J-драйв перестал распознаваться");
+}
+
+/// Миссия красит только рамку вида, панель до попадания остаётся белой.
+#[test]
+fn mission_colors_view_frame_but_not_panel() {
+    let f = open();
+    assert_eq!(f.cockpit_color(true), DANGER_COLOR);
+    assert_eq!(f.cockpit_panel_color(), FRAME_COLOR);
+    assert_eq!(f.cockpit_color(false), FRAME_COLOR);
+}
+
+/// Попадание лазера вспыхивает и рамкой вида, и нижней панелью.
+#[test]
+fn damage_flash_colors_panel() {
+    let mut f = open();
+    f.combat.damage_flash = 0.25;
+    assert_eq!(f.cockpit_color(false), DANGER_COLOR);
+    assert_eq!(f.cockpit_panel_color(), DANGER_COLOR);
 }

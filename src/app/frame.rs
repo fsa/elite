@@ -622,16 +622,12 @@ impl App<'_> {
                 }
                 Screen::Flight | Screen::Animation(_) => {
                     let g = cockpit::panel_geometry(game_w, game_h);
-                    // Один и тот же цвет свечения для рамки и для фильтра окна:
-                    // при активной миссии белое внутри вида становится красным.
-                    let cockpit_color = self.flight.cockpit_color(
-                        self.missions.nova_active(),
-                    );
-                    self.flight.set_view_tint(if cockpit_color == cockpit::FRAME_COLOR {
-                        None
-                    } else {
-                        Some(cockpit_color)
-                    });
+                    // Фильтр вида включается только в миссии Nova. Попадание
+                    // лазера красит рамки, но не окрашивает содержимое окна.
+                    let nova_active = self.missions.nova_active();
+                    let cockpit_color = self.flight.cockpit_color(nova_active);
+                    self.flight
+                        .set_view_tint(nova_active.then_some(cockpit::DANGER_COLOR));
                     self.flight.draw(&mut self.machine.hd, &g, ZX_FONT);
                     let values = {
                         // Панель читает тот же снимок прохода, что и flight:
@@ -665,6 +661,7 @@ impl App<'_> {
                     };
                     let style = cockpit::CockpitStyle {
                         line: cockpit_color,
+                        panel_line: self.flight.cockpit_panel_color(),
                         bar: self.flight.cockpit_bar_color(),
                     };
                     self.cockpit.draw_with_geom_views(
