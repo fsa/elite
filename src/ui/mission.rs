@@ -1,8 +1,10 @@
-//! Нативный диалог `Y/N` поверх экрана миссии original.
+//! Нативный экран миссии поверх экрана original.
 //!
 //! Пока диалог открыт, Z80 стоит в цикле ожидания `sub_E1F7`: свой экран он
-//! уже нарисовал, а символ ответа ещё не получил. Натив рисует только рамку и
-//! вопрос, не подменяя игровую логику.
+//! уже нарисовал, а символ ответа ещё не получил. Натив рисует только рамку,
+//! фон и текст, не подменяя игровую логику. Общий для всех миссий экран
+//! заливает фоном только пространство внутри белой рамки: цвет меняется по
+//! атрибуту original (красный вопрос, синяя благодарность).
 
 use crate::display::Frame;
 use crate::font::ZX_FONT;
@@ -30,62 +32,80 @@ pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
     } else {
         "Will You Save Refugees?"
     };
-    draw_dialog(frame, "Mission", question, accept);
+    draw_screen(frame, QUESTION_BG, "Mission", |frame, area| {
+        // Original сначала печатает `The Sun Is Going Nova!`, затем сам вопрос.
+        // Весь фон внутри рамки уже красный — отдельной подложки не нужно.
+        frame.draw_text(ZX_FONT, area.x, area.top + area.step * 2, NOVA, WHITE, area.scale);
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            area.top + area.step * 5,
+            question,
+            WHITE,
+            area.scale,
+        );
+        let y = area.top + area.step * 5;
+        draw_answer(frame, area.x, y, "Y - Accept", accept, area.step);
+        draw_answer(frame, area.x, y + area.step * 2, "N - Refuse", !accept, area.step);
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            area.hint,
+            "Y/N Or Arrows, Enter",
+            GREY,
+            area.scale,
+        );
+    });
 }
 
 /// Нарисовать синее сообщение original после доставки пассажиров.
 pub(crate) fn draw_completion(frame: &mut Frame) {
-    let c = text_step(frame);
-    let scale = (c / 8).max(1) as usize;
-    let (x, y_top, y_hint) = text_origin(frame, c);
-
-    draw_mission_frame(frame, COMPLETE_BG);
-
-    let mut y = y_top;
-    draw_two_tone(frame, x, y, "Mission Complete", WHITE, LABEL, c);
-    y += c * 4;
-    frame.draw_text(
-        ZX_FONT,
-        x,
-        y,
-        "You Have Saved Our Lives!",
-        WHITE,
-        scale,
-    );
-    y += c * 2;
-    frame.draw_text(ZX_FONT, x, y, "Thank You, Commander!", WHITE, scale);
-    frame.draw_text(ZX_FONT, x, y_hint, "Press Enter", GREY, scale);
+    draw_screen(frame, COMPLETE_BG, "Mission Complete", |frame, area| {
+        let y = area.top + area.step * 4;
+        frame.draw_text(ZX_FONT, area.x, y, "You Have Saved Our Lives!", WHITE, area.scale);
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            y + area.step * 2,
+            "Thank You, Commander!",
+            WHITE,
+            area.scale,
+        );
+        frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
+    });
 }
 
-fn draw_dialog(frame: &mut Frame, title: &str, question: &str, accept: bool) {
+/// Координаты текста на типовом экране миссии.
+#[derive(Clone, Copy)]
+struct TextArea {
+    x: i32,
+    top: i32,
+    hint: i32,
+    step: i32,
+    scale: usize,
+}
+
+/// Типовой экран миссий: общая рамка, заливка фона и заголовок.
+///
+/// Фон заливает только внутреннюю область рамки; снаружи остаётся чёрный
+/// экран, как у остальных нативных страниц. Цвет фона задаёт вызывающий —
+/// красный для вопроса или синий для благодарности (атрибуты original).
+fn draw_screen(frame: &mut Frame, background: u32, title: &str, body: impl FnOnce(&mut Frame, TextArea)) {
     let c = text_step(frame);
-    let scale = (c / 8).max(1) as usize;
-    let (x, y_top, y_hint) = text_origin(frame, c);
+    let area = text_origin(frame, c);
+    let g = crate::cockpit::panel_geometry(frame.width as u32, frame.height as u32);
+    let m = g.margin.max(0);
+    let t = crate::cockpit::LINE.max(1);
+    let inner_x = m + t;
+    let inner_y = m + t;
+    let inner_w = (frame.width as i32 - 2 * inner_x).max(0) as usize;
+    let inner_h = (frame.height as i32 - 2 * inner_y).max(0) as usize;
 
-    draw_mission_frame(frame, BG);
-
-    let mut y = y_top;
-    draw_two_tone(frame, x, y, title, WHITE, LABEL, c);
-    // Original сначала печатает `The Sun Is Going Nova!`, затем сам вопрос.
-    draw_red_line(frame, x, y + c * 2, NOVA, c);
-    y += c * 5;
-
-    // Подложка под вопросом повторяет красный фон original. Текст остаётся
-    // белым (ink 7), как и в атрибуте `0x17` из `sub_D162`.
-    draw_red_line(frame, x, y, question, c);
-    y += c * 2;
-
-    draw_answer(frame, x, y, "Y - Accept", accept, c);
-    draw_answer(frame, x, y + c * 2, "N - Refuse", !accept, c);
-
-    frame.draw_text(
-        ZX_FONT,
-        x,
-        y_hint,
-        "Y/N Or Arrows, Enter",
-        GREY,
-        scale,
-    );
+    frame.clear(BG);
+    frame.fill_rect(inner_x, inner_y, inner_w, inner_h, background);
+    draw_frame(frame, m, t);
+    draw_two_tone(frame, area.x, area.top, title, WHITE, LABEL, c);
+    body(frame, area);
 }
 
 /// Шаг текста в пикселях: тот же, что у обычных экранов (8 на строку).
@@ -93,25 +113,24 @@ fn text_step(frame: &Frame) -> i32 {
     ((frame.height as f32 / 300.0).floor().max(1.0) as usize * 8).max(8) as i32
 }
 
-/// Отступы диалога совпадают с обычными экранами: рамка на расстоянии
+/// Отступы экрана совпадают с обычными: рамка на расстоянии
 /// `panel_geometry().margin`, текст — на одну клетку правее и ниже рамки.
 /// Подпись внизу отстоит от рамки на ту же клетку.
-fn text_origin(frame: &Frame, c: i32) -> (i32, i32, i32) {
+fn text_origin(frame: &Frame, c: i32) -> TextArea {
     let g = crate::cockpit::panel_geometry(frame.width as u32, frame.height as u32);
     let inner = g.margin + crate::cockpit::LINE;
-    (
-        inner + c,
-        inner + c,
-        frame.height as i32 - inner - c - c,
-    )
+    TextArea {
+        x: inner + c,
+        top: inner + c,
+        hint: frame.height as i32 - inner - c - c,
+        step: c,
+        scale: (c / 8).max(1) as usize,
+    }
 }
 
-/// Рамка как на остальных экранах: со всех четырёх сторон с обычным отступом.
-fn draw_mission_frame(frame: &mut Frame, bg: u32) {
-    frame.clear(bg);
-    let g = crate::cockpit::panel_geometry(frame.width as u32, frame.height as u32);
-    let m = g.margin.max(0);
-    let t = crate::cockpit::LINE.max(1);
+/// Белая рамка как на остальных экранах. Рисуется после заливки, чтобы фон
+/// не заходил на неё и не выходил за пределы экрана.
+fn draw_frame(frame: &mut Frame, m: i32, t: i32) {
     let w = frame.width as i32 - 2 * m;
     let h = frame.height as i32 - 2 * m;
     if w <= 0 || h <= 0 {
@@ -122,17 +141,6 @@ fn draw_mission_frame(frame: &mut Frame, bg: u32) {
     let side_h = (h - 2 * t).max(0) as usize;
     frame.fill_rect(m, m + t, t as usize, side_h, FRAME);
     frame.fill_rect(m + w - t, m + t, t as usize, side_h, FRAME);
-}
-
-fn draw_red_line(frame: &mut Frame, x: i32, y: i32, text: &str, c: i32) {
-    frame.fill_rect(
-        x - c / 2,
-        y - 1,
-        frame.width.saturating_sub((2 * x) as usize) + c as usize,
-        c as usize * 2,
-        QUESTION_BG,
-    );
-    frame.draw_text(ZX_FONT, x, y, text, WHITE, (c / 8).max(1) as usize);
 }
 
 fn draw_answer(frame: &mut Frame, x: i32, y: i32, text: &str, selected: bool, c: i32) {
@@ -198,14 +206,60 @@ mod tests {
     }
 
     #[test]
+    fn mission_background_stays_inside_the_frame() {
+        let g = crate::cockpit::panel_geometry(256, 192);
+        let inner = (g.margin + crate::cockpit::LINE) as usize;
+        let scenarios: [(&str, fn(&mut Frame), u32); 2] = [
+            (
+                "question",
+                |f| draw_prompt(f, true, false),
+                QUESTION_BG,
+            ),
+            ("completion", draw_completion, COMPLETE_BG),
+        ];
+        for (name, draw, fill) in scenarios {
+            let mut frame = Frame::new(256, 192);
+            draw(&mut frame);
+            let px = frame.pixels();
+            let w = frame.width as usize;
+            let h = frame.height as usize;
+
+            assert_eq!(
+                px[inner * w + inner],
+                fill,
+                "{name}: фон не заливает внутреннюю область рамки"
+            );
+            for (x, y) in [(0, 0), (w - 1, h - 1), (w / 2, 0), (0, h / 2)] {
+                assert_eq!(
+                    px[y * w + x],
+                    BG,
+                    "{name}: фон вышел за пределы рамки в ({x}, {y})"
+                );
+            }
+            for y in 0..inner {
+                assert!(
+                    px[y * w..(y + 1) * w].iter().all(|&p| p != fill),
+                    "{name}: фон закрасил верхнюю рамку"
+                );
+            }
+            for y in (h - inner)..h {
+                assert!(
+                    px[y * w..(y + 1) * w].iter().all(|&p| p != fill),
+                    "{name}: фон закрасил нижнюю рамку"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn dialogs_keep_the_regular_screen_frame_and_bottom_padding() {
         let g = crate::cockpit::panel_geometry(256, 192);
         let frame_line = crate::cockpit::LINE as usize;
-        let scenarios: [(&str, fn(&mut Frame), u32); 2] = [
-            ("mission", |f| draw_prompt(f, true, false), BG),
-            ("completion", draw_completion, COMPLETE_BG),
+        let scenarios: [(&str, fn(&mut Frame)); 2] = [
+            ("mission", |f| draw_prompt(f, true, false)),
+            ("completion", draw_completion),
         ];
-        for (name, draw, bg) in scenarios {
+        for (name, draw) in scenarios {
             let mut frame = Frame::new(256, 192);
             draw(&mut frame);
             let px = frame.pixels();
@@ -218,8 +272,8 @@ mod tests {
             );
             assert_eq!(
                 px[mid_y * w + g.margin as usize - 1],
-                bg,
-                "{name}: рамка прилипла к краю экрана"
+                BG,
+                "{name}: фон вышел за рамку"
             );
 
             let inner_bottom = frame.height as usize - g.margin as usize - frame_line;
