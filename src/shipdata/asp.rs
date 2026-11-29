@@ -6,7 +6,7 @@ use super::{Edge, Face, FaceStyle, Ship, Stats, Vertex};
 
 pub(super) static SHIP_D_ASP: Ship = Ship {
     name: "d_ASP",
-    full_name: "Asp MK II",
+    full_name: "Asp Mk II",
     addr: 0x62f7,
     category: 4,
     tintable: true,
@@ -85,7 +85,7 @@ pub(super) static SHIP_D_ASP: Ship = Ship {
         // Модификация модели: ромб двигателя в основании.
         Face { nx: 0, ny: 0, nz: -90, flags: 0x3f },
     ],
-    // Asp MK II — один из самых быстрых кораблей: красное сопло.
+    // Asp Mk II — один из самых быстрых кораблей: красное сопло.
     face_styles: &[(12, FaceStyle::EngineGlowRed)],
     edge_styles: &[],
 };

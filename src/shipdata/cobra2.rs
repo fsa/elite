@@ -6,7 +6,7 @@ use super::{Edge, Face, FaceStyle, Ship, Stats, Vertex};
 
 pub(super) static SHIP_D_COBRA2: Ship = Ship {
     name: "d_Cobra2",
-    full_name: "Cobra MK III (Pirate)",
+    full_name: "Cobra Mk III (Pirate)",
     addr: 0x62e0,
     category: 3,
     tintable: true,
