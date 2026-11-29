@@ -5089,3 +5089,52 @@ use crate::world::{
             Some(crate::mission::MissionMessage::RefugeeThanks)
         );
     }
+
+    /// Отладочный чит Alt+A восполняет щиты и энергию, но не посылает `A` в
+    /// игру: иначе корабль выстрелил бы лазером. Вне `--debug` комбинация
+    /// остаётся обычной клавишей.
+    #[test]
+    fn debug_alt_a_refills_energy_without_shooting() {
+        let opts = Options {
+            debug: true,
+            ..test_options()
+        };
+        let mut app = App::new(boot(), &opts);
+        let l = cockpit::KLADOV_COCKPIT;
+        for addr in [
+            l.shield_front,
+            l.shield_rear,
+            l.shield_unit1,
+            l.shield_unit1 + 2,
+            l.shield_unit1 + 4,
+            l.shield_unit1 + 6,
+        ] {
+            app.machine.mem[addr as usize] = 1;
+        }
+        app.machine.mem[0x9CA3] = 0x40;
+        app.machine.mem[0x9CA4] = 0x40;
+        app.alt = true;
+
+        app.key_event(KeyCode::KeyA, true, false);
+        for addr in [
+            l.shield_front,
+            l.shield_rear,
+            l.shield_unit1,
+            l.shield_unit1 + 2,
+            l.shield_unit1 + 4,
+            l.shield_unit1 + 6,
+        ] {
+            assert_eq!(app.machine.mem[addr as usize], 0xA0, "шкала {addr:#06X} не полная");
+        }
+        assert_eq!(app.machine.mem[0x9CA3], 0);
+        assert_eq!(app.machine.mem[0x9CA4], 0);
+        let (row, bit) = matrix_pos(KeyCode::KeyA).unwrap();
+        assert!(!app.matrix[row][bit as usize], "A ушла в матрицу Z80");
+
+        let plain_opts = test_options();
+        let mut plain = App::new(boot(), &plain_opts);
+        plain.machine.mem[l.shield_front as usize] = 1;
+        plain.alt = true;
+        plain.key_event(KeyCode::KeyA, true, false);
+        assert_eq!(plain.machine.mem[l.shield_front as usize], 1, "чит сработал без --debug");
+    }

@@ -726,6 +726,15 @@ impl App<'_> {
         if let Some(bit) = kempston_bit(code) {
             self.kempston[bit as usize] = pressed;
         }
+        // Чит Alt+A не должен ни уходить в игру, ни оставлять зажатую клавишу
+        // в матрице ZX (иначе `A` включила бы лазер после отпускания Alt).
+        if code == KeyCode::KeyA && self.alt && self.opts.debug {
+            self.release_pressed(code);
+            if pressed && !repeat {
+                self.fill_energy();
+            }
+            return;
+        }
         // Состояние станции могло измениться между кадрами (стыковка, вылет,
         // загрузка). Синхронизируем режим до обработки нажатия.
         self.maybe_enter_native_station();
@@ -1728,6 +1737,36 @@ impl App<'_> {
                 self.handle_save_list_key(code, repeat, typed, &mut list, true);
             }
             None => {}
+        }
+    }
+
+    /// Отладочный чит Alt+A: восполнить щиты и все четыре блока энергии.
+    ///
+    /// Пишем прямо в живую память Z80: original продолжает читать эти ячейки
+    /// на каждом такте, а нативный кокпит берёт их из снимка сцены, который
+    /// обновится на следующем проходе `PrintCompass`.
+    fn fill_energy(&mut self) {
+        let layout = crate::cockpit::KLADOV_COCKPIT;
+        let cells = [
+            layout.shield_front,
+            layout.shield_rear,
+            layout.shield_unit1,
+            layout.shield_unit1 + 2,
+            layout.shield_unit1 + 4,
+            layout.shield_unit1 + 6,
+        ];
+        for addr in cells {
+            if let Some(cell) = self.machine.mem.get_mut(addr as usize) {
+                // `cockpit::values::GAUGE_MAX` — полная шкала индикатора.
+                *cell = 0xA0;
+            }
+        }
+        // Отложенный урон от попадания, который original учтёт в конце такта,
+        // не должен тут же «съесть» выданную энергию.
+        for addr in [0x9CA3, 0x9CA4] {
+            if let Some(cell) = self.machine.mem.get_mut(addr) {
+                *cell = 0;
+            }
         }
     }
 
