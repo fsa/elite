@@ -231,10 +231,17 @@ pub struct Flight {
     teleports: Teleports,
     /// Последнее сообщение, перехваченное из игры (см. [`GameMsgTap`]).
     messages: Messages,
+    /// Отладочный режим (`--debug`): в нём показывается маркер невидимого Asp.
+    debug: bool,
 }
 
 impl Flight {
     pub fn new() -> Self {
+        Self::with_debug(false)
+    }
+
+    /// Создать экран полёта с признаком отладочного режима.
+    pub fn with_debug(debug: bool) -> Self {
         Flight {
             active: false,
             view_dir: ViewDir::Forward,
@@ -272,6 +279,7 @@ impl Flight {
             explosions: Explosions::new(),
             teleports: Teleports::new(),
             messages: Messages::new(),
+            debug,
         }
     }
 
@@ -938,6 +946,7 @@ impl Flight {
                 if prev.kind != body.kind
                     || prev.model.map(|m| m.addr) != body.model.map(|m| m.addr)
                     || prev.tint != body.tint
+                    || prev.cloaked != body.cloaked
                 {
                     return body.clone();
                 }

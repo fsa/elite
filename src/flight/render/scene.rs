@@ -139,16 +139,25 @@ pub(super) fn draw_bodies_view(
                     continue;
                 };
                 let vrot = cam.mul(&b.rot);
-                render3d::draw_ship_tinted_with_engine(
-                    frame,
-                    model,
-                    &vrot,
-                    vpos,
-                    screen,
-                    render3d::SHIP_COLOR,
-                    b.tint,
-                    b.engine,
-                );
+                if b.cloaked {
+                    // Похоже на original: невидимый Asp не рисуется. Только в
+                    // `--debug` вместо него показываем ярко-красные грани.
+                    if f.debug {
+                        render3d::draw_ship_cloak_marker(frame, model, &vrot, vpos, screen);
+                    }
+                    continue;
+                } else {
+                    render3d::draw_ship_tinted_with_engine(
+                        frame,
+                        model,
+                        &vrot,
+                        vpos,
+                        screen,
+                        render3d::SHIP_COLOR,
+                        b.tint,
+                        b.engine,
+                    );
+                }
             }
         }
     }

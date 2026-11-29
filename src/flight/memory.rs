@@ -168,6 +168,11 @@ pub(super) const Z80_OBJ_MISSILE: usize = 0x6159;
 /// ближайший пер-корабельный признак работающего двигателя: нулевое значение
 /// означает полёт по инерции, ненулевое — активное ускорение или торможение.
 pub(super) const Z80_SLOT_OACCEL: usize = 0x1C;
+/// `oFlg_4` в слоте (`SlotObj+0x26`): бит 6 помечает корабль с включённой
+/// маскировкой. В оригинале так отмечается Asp из второй миссии.
+pub(super) const Z80_SLOT_OFLG4: usize = 0x26;
+/// Бит `oFlg_4`: объект невидим, когда `_A7D9` печатает только его луч.
+pub(super) const Z80_SLOT_FLAG_CLOAKED: u8 = 0x40;
 /// `oEnerg` в слоте: 0 — слот пуст.
 pub(super) const Z80_SLOT_OENERG: usize = 0x22;
 /// `oEnerg` уничтоженного объекта: `FireLaser` пишет `0xFF` перед
@@ -185,6 +190,10 @@ pub(super) const Z80_EXT_SLOT_BASE: usize = 0xB457;
 pub(super) const Z80_EXT_SLOT_SIZE: usize = 0x0A;
 /// `oAdrData` в слоте: адрес блока модели.
 pub(super) const Z80_SLOT_OADRDATA: usize = 0x23;
+/// `Mission2` (`0x9CB2`, банк 2): `1` — активный Asp второй миссии.
+/// Именно при этом значении original проверяет бит невидимости слота.
+pub(super) const Z80_MISSION2: usize = 0x9CB2;
+pub(super) const Z80_MISSION2_ACTIVE: u8 = 1;
 /// Координаты солнца (9 байт, знак-величина).
 pub(super) const Z80_SUN_CRD: usize = 0x7107;
 /// Координаты планеты (9 байт, знак-величина).

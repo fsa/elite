@@ -342,6 +342,7 @@ mod tests {
             color: PLANET,
             tint: None,
             engine: ENGINE_IDLE,
+            cloaked: false,
         });
 
         let geom = cockpit::panel_geometry(W as u32, H as u32);

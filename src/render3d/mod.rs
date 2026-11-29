@@ -14,6 +14,8 @@
 //! По желанию на весь корабль накладывается небольшой оттенок ([`ShipTint`]):
 //! он меняет рёбра и все грани, но не трогает двигатели (`Flame`, `EngineGlow`,
 //! `EngineGlowRed`, `EngineGlowAmber`) и пульсирующие линии таргоидов.
+//! Отладочный маркер невидимого Asp ([`draw_ship_cloak_marker`]) рисует только
+//! ярко-красные грани и используется лишь в `--debug`.
 //!
 //! Модуль используется и нативной заставкой (`src/splash.rs`), и нативным
 //! движком полёта (`src/flight.rs`): заставка задаёт свою калибровку масштаба
@@ -41,6 +43,12 @@ pub(crate) use occlusion::line_hidden_width;
 
 /// Цвет рёбер корабля — ярко-белый.
 pub const SHIP_COLOR: u32 = 0xFFFF_FFFF;
+
+/// Цвет граней отладочного маркера Asp с включённой маскировкой.
+///
+/// Маркер нужен только в `--debug`: в обычной игре невидимый корабль не
+/// рисуется. В отладочном режиме заливаются только грани, без рёбер и двигателей.
+pub const CLOAK_MARKER_COLOR: u32 = 0xFFFF_2020;
 
 /// Базовый цвет заливки видимых граней — очень тёмный металл.
 ///
@@ -392,6 +400,44 @@ pub fn draw_ship_tinted_with_engine(
     tint: Option<ShipTint>,
     engine: f32,
 ) {
+    draw_ship_impl(frame, ship, rot, pos, screen, color, tint, engine, false);
+}
+
+/// Нарисовать отладочный маркер невидимого корабля: только ярко-красные грани.
+///
+/// Рёбра и двигатели не рисуются, поэтому маркер не спорит с обычным каркасом
+/// по яркости. Вызывается только в `--debug`.
+pub fn draw_ship_cloak_marker(
+    frame: &mut Frame,
+    ship: &Ship,
+    rot: &Rotation,
+    pos: [f32; 3],
+    screen: &Screen,
+) {
+    draw_ship_impl(
+        frame,
+        ship,
+        rot,
+        pos,
+        screen,
+        SHIP_COLOR,
+        None,
+        ENGINE_IDLE,
+        true,
+    );
+}
+
+fn draw_ship_impl(
+    frame: &mut Frame,
+    ship: &Ship,
+    rot: &Rotation,
+    pos: [f32; 3],
+    screen: &Screen,
+    color: u32,
+    tint: Option<ShipTint>,
+    engine: f32,
+    faces_only: bool,
+) {
     if ship.vertices.is_empty() || pos[2] <= NEAR {
         return;
     }
@@ -412,10 +458,20 @@ pub fn draw_ship_tinted_with_engine(
         scr.push(screen.point(x, y, z));
     }
     let vis = face_visibility(ship, rot, pos);
-    let shapes = face_shapes(ship, &scr, &vis);
+    let mut shapes = face_shapes(ship, &scr, &vis);
+    if faces_only {
+        // Все грани маркера — сплошной ярко-красный цвет. Замена стиля также
+        // убирает сердцевины двигателей: остаются только сами поверхности.
+        for shape in &mut shapes {
+            shape.style = FaceStyle::Color(CLOAK_MARKER_COLOR);
+        }
+    }
     let glow_phase = engine_glow_phase();
     // Сначала непрозрачные грани, затем рёбра поверх них.
     fill_faces(frame, &shapes, &scr, glow_phase, tint, engine);
+    if faces_only {
+        return;
+    }
     let occl = occluders(&shapes);
     let edge_color = tint.map_or(color, |t| t.apply(color));
     // Все линии одного кадра пульсируют синхронно; оттенок корпуса на них

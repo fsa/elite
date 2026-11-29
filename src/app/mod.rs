@@ -388,7 +388,7 @@ impl<'a> App<'a> {
             mission_session: None,
             mission_prompt: None,
             mission_complete_prompt: None,
-            flight: flight::Flight::new(),
+            flight: flight::Flight::with_debug(opts.debug),
             was_at_station,
             splash: splash::Splash::with_debug(opts.debug),
             splash_emulator,

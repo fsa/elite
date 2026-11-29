@@ -75,6 +75,7 @@ fn test_body(source: u8, pos: [f32; 3], rot: Rotation) -> Body {
         color: 0,
         tint: None,
         engine: ENGINE_IDLE,
+        cloaked: false,
     }
 }
 

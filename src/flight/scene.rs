@@ -8,9 +8,10 @@ use crate::render3d::{ENGINE_IDLE, Rotation, ShipTint};
 use crate::shipdata::{self, Ship};
 
 use super::memory::{
-    self, z80_in_free_space, Z80_MISSION1_IN_FLIGHT, Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE,
-    Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED, Z80_PLANET_CRD, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG,
-    Z80_SLOT_SIZE, Z80_SUN_CRD, Z80_SUN_RADIUS_NOVA,
+    self, z80_in_free_space, Z80_MISSION1_IN_FLIGHT, Z80_MISSION2, Z80_MISSION2_ACTIVE,
+    Z80_OBJ_CORIOLIS, Z80_OBJ_MISSILE, Z80_OBJ_SLOT0, Z80_OENERG_DESTROYED, Z80_PLANET_CRD,
+    Z80_SLOT_FLAG_CLOAKED, Z80_SLOT_OADRDATA, Z80_SLOT_OENERG, Z80_SLOT_OFLG4, Z80_SLOT_SIZE,
+    Z80_SUN_CRD, Z80_SUN_RADIUS_NOVA,
 };
 use super::rng::Rng;
 
@@ -186,6 +187,9 @@ pub(super) struct Body {
     /// Интенсивность свечения двигателя: из приращения скорости слота Z80,
     /// [`ENGINE_IDLE`] для объектов без такого показателя.
     pub(super) engine: f32,
+    /// Asp из второй миссии с включённой маскировкой. В обычной игре не
+    /// рисуется; в `--debug` вместо него показываются ярко-красные грани.
+    pub(super) cloaked: bool,
 }
 
 /// Собрать сцену из текущего состояния памяти игры.
@@ -345,6 +349,15 @@ fn push_z80_slot(
     } else {
         None
     };
+    // Original `_A7D9` скрывает корабль только при `Mission2 == 1` и бите 6
+    // `SlotObj+0x26`. Это временный признак: вместо невидимости корабль получит
+    // ярко-красный маркер, чтобы миссию можно было проверить визуально.
+    let cloaked = tintable
+        && model.name == "d_ASP"
+        && mem.get(Z80_MISSION2) == Some(&Z80_MISSION2_ACTIVE)
+        && mem
+            .get(base + Z80_SLOT_OFLG4)
+            .is_some_and(|flags| flags & Z80_SLOT_FLAG_CLOAKED != 0);
     let z_axis = [
         memory::read_signed8(mem[base + 0x0A]),
         memory::read_signed8(mem[base + 0x0C]),
@@ -379,6 +392,7 @@ fn push_z80_slot(
             BodyKind::Ship => memory::z80_slot_engine(mem, base),
             _ => ENGINE_IDLE,
         },
+        cloaked,
     });
 }
 
@@ -419,6 +433,7 @@ fn push_z80_celestial(
         color,
         tint: None,
         engine: ENGINE_IDLE,
+        cloaked: false,
     });
 }
 
