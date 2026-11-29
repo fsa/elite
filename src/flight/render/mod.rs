@@ -10,7 +10,7 @@ use crate::display::Frame;
 use crate::render3d::Screen;
 
 use super::messages::{docking_caption_visible, DOCKING_CAPTION};
-use super::palette::{BG, VIEW_LABEL_COLOR};
+use super::palette::{BG, CLOAK_BG, VIEW_LABEL_COLOR};
 use super::stars::star_count_for;
 use super::transition::StationKind;
 use super::view;
@@ -37,6 +37,19 @@ pub(super) fn draw(f: &mut Flight, frame: &mut Frame, geom: &CockpitGeom, font: 
         // сцена в этот момент выглядела бы как вид сквозь станцию.
         return;
     }
+    let view = geom.view();
+    // Маскировка меняет только фон окна: в оригинале атрибут вида становится
+    // «белый по синему», но сами звёзды, корабли и планеты не перекрашиваются.
+    // Красный фильтр Nova работает отдельно и к этому фону не относится.
+    if f.cloak_active && !f.in_animation_mode() && view.w > 0 && view.h > 0 {
+        frame.fill_rect(
+            view.x,
+            view.y,
+            view.w as usize,
+            view.h as usize,
+            CLOAK_BG,
+        );
+    }
     // Плотность звёзд зависит от площади вида: на большом разрешении
     // исходных 16 точек недостаточно, экран выглядит пустым.
     f.stars.resize(star_count_for(frame.width, view_h));
@@ -57,7 +70,6 @@ pub(super) fn draw(f: &mut Flight, frame: &mut Frame, geom: &CockpitGeom, font: 
     let view_rot = view::rotation(f.view_dir);
 
     // Ограничиваем отрисовку внутренней областью главной рамки.
-    let view = geom.view();
     let (vx, vy, vw, vh) = (view.x, view.y, view.w.max(0), view.h.max(0));
     frame.set_clip(vx, vy, vw as usize, vh as usize);
 

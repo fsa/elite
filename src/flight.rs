@@ -211,6 +211,9 @@ pub struct Flight {
     /// Ставится приложением из цвета рамки кокпита, поэтому белые пиксели
     /// сцены и надписей внутри окна становятся того же цвета, что и рамка.
     view_tint: Option<u32>,
+    /// Включено устройство невидимости: фон окна рисуется тёмно-синим.
+    /// Читается из `CloakingDeviceOn` (`0xD041`) через снимок Z80.
+    cloak_active: bool,
     /// Нативная анимация вылета/прыжка/стыковки вместо ZX-ролика.
     transition: TransitionState,
     /// Хвост гиперпрыжка: живая память уже сбросила флаги перехода, а снимок
@@ -272,6 +275,7 @@ impl Flight {
             planet_color: PLANET_COLOR,
             system_color: 0,
             view_tint: None,
+            cloak_active: false,
             transition: TransitionState::new(),
             post_warp_view_hold: false,
             docking_blackout: false,
@@ -315,6 +319,7 @@ impl Flight {
         self.post_warp_view_hold = false;
         self.docking_blackout = false;
         self.view_tint = None;
+        self.cloak_active = false;
         self.combat.reset();
         self.explosions.reset();
         self.teleports.reset();
@@ -679,6 +684,11 @@ impl Flight {
             }
         }
         self.cockpit_bar_magenta = z80_cockpit_bar_magenta(mem);
+        self.cloak_active = mem
+            .get(memory::Z80_CLOAKING_ON)
+            .copied()
+            .unwrap_or(0)
+            != 0;
         for (mount, laser) in self.lasers.iter_mut().enumerate() {
             *laser = memory::laser_type(mem, mount);
         }
