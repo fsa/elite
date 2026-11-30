@@ -136,6 +136,50 @@ fn hook_sub(m: &mut Spectrum, addr: u16) -> Snap {
     snap(&m.cpu)
 }
 
+/// Номер сообщения original кладёт в `D` на входе `sub_D162`. Так он не
+/// затирается рекурсивными вызовами `PrintMessage2` при печати строки.
+#[test]
+fn mission_message_hook_reads_token_from_d() {
+    let mut plain = kladov();
+    let mut hooked = kladov();
+    install(&mut hooked);
+    install_mission_message(&mut hooked);
+    hooked.last_message_token = 0;
+    for m in [&mut plain, &mut hooked] {
+        m.cpu.d = 0x58;
+        m.cpu.h = 0x40;
+        m.cpu.l = 0x41;
+        m.cpu.sp = 0x4116;
+    }
+    let expected = {
+        let mut cpu = std::mem::take(&mut plain.cpu);
+        cpu.cycles = 0;
+        cpu.step(&mut plain);
+        plain.cpu = cpu;
+        snap(&plain.cpu)
+    };
+    hook_sub(&mut hooked, 0xD162);
+    assert_eq!(hooked.last_message_token, 0x58);
+    // Хук исполняет только `push hl` и уступает Z80 следующей инструкции.
+    assert_eq!(hooked.cpu.pc, 0xD163);
+    assert_eq!(hooked.cpu.sp, 0x4114);
+    assert_eq!(hooked.mem[0x4114], 0x41);
+    assert_eq!(hooked.mem[0x4115], 0x40);
+    let mut cpu = std::mem::take(&mut hooked.cpu);
+    cpu.cycles = 0;
+    cpu.step(&mut hooked);
+    hooked.cpu = cpu;
+    let actual = snap(&hooked.cpu);
+    assert_eq!(actual.a, expected.a);
+    assert_eq!(actual.f, expected.f);
+    assert_eq!(actual.b, expected.b);
+    assert_eq!(actual.c, expected.c);
+    assert_eq!(actual.d, expected.d);
+    assert_eq!(actual.e, expected.e);
+    assert_eq!(actual.h, expected.h);
+    assert_eq!(actual.l, expected.l);
+}
+
 /// Регистровые рутины обязаны совпасть с Z80 по ВСЕМ регистрам, флагам
 /// и числу тактов.
 #[test]

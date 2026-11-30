@@ -31,9 +31,12 @@ fn fake_mem() -> Vec<u8> {
 }
 
 fn opened() -> Status {
-    let mem = fake_mem();
+    opened_with(&fake_mem())
+}
+
+fn opened_with(mem: &[u8]) -> Status {
     let mut status = Status::new();
-    status.open(&mem, KLADOV_STATUS);
+    status.open(mem, KLADOV_STATUS);
     status
 }
 
@@ -54,7 +57,8 @@ fn open_reads_commander_fields() {
 }
 
 /// Список оборудования — в порядке `Cmd_L_PilotInfo`: шесть флагов,
-/// лазеры по креплениям, компьютер и устройство невидимости.
+/// лазеры по креплениям, компьютер и устройство невидимости. Jammer
+/// заменяет название ECM, как в original.
 #[test]
 fn open_reads_equipment_in_original_order() {
     let mut mem = fake_mem();
@@ -66,13 +70,13 @@ fn open_reads_equipment_in_original_order() {
     mem[0xD07F] = 0; // LEFT: нет лазера
     mem[0xD080] = 4; // RIGHT: mining
     mem[0xD086] = 1; // alien computer
-    mem[0xD0B0] = 0x40; // cloaking device
+    mem[0xD0B0] = 0xC0; // cloaking device + ECM Jammer
     let mut status = Status::new();
     status.open(&mem, KLADOV_STATUS);
     assert_eq!(
         status.info.equipment,
         [
-            "E.C.M.System",
+            "E.C.M.System Jammer",
             "Fuel Scoops",
             "Energy Bomb",
             "Energy Unit",
@@ -85,6 +89,24 @@ fn open_reads_equipment_in_original_order() {
             "Cloaking Device",
         ]
     );
+}
+
+/// Без Jammer original печатает обычное `E.C.M.System`.
+#[test]
+fn ecm_without_jammer_keeps_original_name() {
+    let mut mem = fake_mem();
+    mem[0xD085] = 0xFF;
+    let status = opened_with(&mem);
+    assert_eq!(status.info.equipment, ["E.C.M.System"]);
+}
+
+/// Jammer без ECM не добавляет строку: original пропускает пустой флаг.
+#[test]
+fn jammer_without_ecm_prints_nothing() {
+    let mut mem = fake_mem();
+    mem[0xD0B0] = 0x80;
+    let status = opened_with(&mem);
+    assert!(status.info.equipment.is_empty());
 }
 
 /// Без оборудования список пуст, но заголовок на экране остаётся.

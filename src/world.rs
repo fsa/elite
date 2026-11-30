@@ -124,6 +124,32 @@ pub fn selected_planet_name(mem: &[u8]) -> String {
     read_name(mem, PLANET_NAME)
 }
 
+/// Имя системы из сообщений 3-й миссии (`sub_D162`, токены `0x58`/`0x59` и
+/// `sub_D14D`, токен `0x0A`). Original печатает его через код `0x10`, который
+/// вызывает `sub_D857`: имя генерируется из 6 байт `PilotGalaxyData0`, а не
+/// из текущей системы (`PlanetPresent`) и не из выбранной на карте цели
+/// (`PlanetName`). Это фиксированная система галактики, не зависящая от
+/// действий игрока.
+pub fn mission_planet_name(mem: &[u8]) -> String {
+    let layout = galaxy::KLADOV_GALAXY;
+    let seed: [u8; 6] = mem
+        .get(layout.seed..layout.seed + 6)
+        .and_then(|s| s.try_into().ok())
+        .unwrap_or([0; 6]);
+    let digraphs = mem
+        .get(layout.digraphs..layout.digraphs + 64)
+        .unwrap_or(&[]);
+    let generated = galaxy::name(seed, digraphs);
+    let mut chars = generated.chars();
+    match chars.next() {
+        Some(first) => first
+            .to_uppercase()
+            .chain(chars.flat_map(char::to_lowercase))
+            .collect(),
+        None => String::new(),
+    }
+}
+
 /// Прочитать имя из 8-байтного поля: первая буква заглавная, остальные
 /// строчные, как при печати `{01}`/`{03}` в оригинале.
 fn read_name(mem: &[u8], addr: usize) -> String {
@@ -154,5 +180,25 @@ mod tests {
         mem[PLANET_NAME..PLANET_NAME + 8].copy_from_slice(b"DISCO   ");
         assert_eq!(current_system_name(&mem), "Lave");
         assert_eq!(selected_planet_name(&mem), "Disco");
+    }
+
+    #[test]
+    fn mission_planet_is_generated_from_galaxy_seed() {
+        let mut mem = vec![0u8; 0x10000];
+        mem[PLANET_PRESENT..PLANET_PRESENT + 8].copy_from_slice(b"LAVE    ");
+        mem[PLANET_NAME..PLANET_NAME + 8].copy_from_slice(b"DISCO   ");
+        let layout = galaxy::KLADOV_GALAXY;
+        mem[layout.seed..layout.seed + 6].copy_from_slice(&[0x4A, 0x5A, 0x48, 0x02, 0x53, 0xB7]);
+        mem[layout.digraphs..layout.digraphs + 64]
+            .copy_from_slice(&zx_bin_digraphs());
+        let name = mission_planet_name(&mem);
+        assert_eq!(name, "Tibedied");
+        assert_ne!(name, current_system_name(&mem));
+        assert_ne!(name, selected_planet_name(&mem));
+    }
+
+    fn zx_bin_digraphs() -> Vec<u8> {
+        let start = galaxy::KLADOV_GALAXY.digraphs - 0xC000;
+        crate::assets::KLADOV_IMAGE[start..start + 64].to_vec()
     }
 }

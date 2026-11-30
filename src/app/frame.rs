@@ -302,6 +302,16 @@ impl App<'_> {
 
         self.sync_intro_state();
 
+        // original может дойти до диалога 3-й миссии ещё до шага эмуляции в
+        // этом кадре (после предыдущего `run_frames`). Сеанс нужно открыть до
+        // `maybe_enter_native_station()`, иначе вход в нативную станцию вызовет
+        // `close_all_native()` и снимет только что показанный экран.
+        if self.mission_session.is_none() && self.mission3_session.is_none() {
+            if let Some(message) = self.poll_z80_mission3_message() {
+                self.start_z80_mission3_session(message);
+            }
+        }
+
         // Станция по умолчанию принадлежит нативным экранам: как только игра
         // пристыковалась и управление не отдано эмулятору явно, замораживаем
         // Z80 и открываем нативную страницу капитана.
@@ -365,6 +375,11 @@ impl App<'_> {
             self.machine.release_joystick();
             self.pending_key = None;
             self.play_frame_audio(false);
+        } else if self.mission3_session.is_some() {
+            // Диалог 3-й миссии original начал сам (обычно после стыковки).
+            let ran = self.step_mission3_session(z80_frames);
+            emulator_ran = ran;
+            self.play_frame_audio(ran);
         } else if self.mission_session.is_some() {
             // Страница commander на несколько кадров отдаёт Z80 клавишу `2`/`3`.
             // Пока original показывает запрос миссии, эмулятор снова стоит:
@@ -563,6 +578,14 @@ impl App<'_> {
                         self.machine.release_joystick();
                     }
                 }
+            }
+        }
+
+        // Original может сам дойти до диалога 3-й миссии во время стыковки или
+        // прыжка. Сеанс должен появиться до возможной заморозки на станции.
+        if self.mission_session.is_none() && self.mission3_session.is_none() {
+            if let Some(message) = self.poll_z80_mission3_message() {
+                self.start_z80_mission3_session(message);
             }
         }
 
@@ -802,6 +825,17 @@ impl App<'_> {
             }
         }
 
+        // Диалоги 3-й миссии original: вопрос и Jammer — фиолетовый/красный,
+        // завершение — синий. Логика и флаги остаются в Z80.
+        if let Some(prompt) = self.mission3_prompt {
+            // Original генерирует имя из `PilotGalaxyData0`: это фиксированная
+            // система галактики, не текущая и не выбранная на карте цель.
+            crate::ui::mission::draw_mission3(
+                &mut self.machine.hd,
+                prompt,
+                &self.state.mission_planet,
+            );
+        }
         // Синее сообщение сдачи original показывается поверх страницы captain.
         if self.mission_complete_prompt.is_some() {
             crate::ui::mission::draw_completion(&mut self.machine.hd);

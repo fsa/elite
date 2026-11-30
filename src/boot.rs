@@ -177,6 +177,11 @@ pub fn machine(opts: &Options) -> Spectrum {
     // игрок может сохраниться.
     native::install_save(&mut machine, world::save_layout_kladov());
 
+    // Наблюдатель номера сообщения нужен обычному запуску без `--native`:
+    // диалоги 3-й миссии original приходят сами, а различаются только по
+    // токену `sub_D162`. Саму печать он не подменяет.
+    native::install_mission_message(&mut machine);
+
     // Перехват готового текста нижней строки: события уходят в нативный вид
     // полёта.
     native::install_text_capture(&mut machine);

@@ -357,6 +357,8 @@ pub struct GameState {
     pub system: String,
     /// Планета, выбранная для показа на экране информации (F7).
     pub planet: String,
+    /// Система из сообщений 3-й миссии: генерируется из `PilotGalaxyData0`.
+    pub mission_planet: String,
     /// Read-only состояние миссий.
     pub missions: MissionInfo,
 }
@@ -371,6 +373,7 @@ impl Default for GameState {
             emu_screen: 0,
             system: String::new(),
             planet: String::new(),
+            mission_planet: String::new(),
             missions: MissionInfo::default(),
         }
     }
@@ -402,6 +405,7 @@ impl GameState {
             emu_screen,
             system: world::current_system_name(mem),
             planet: world::selected_planet_name(mem),
+            mission_planet: world::mission_planet_name(mem),
             missions: MissionInfo::from_memory(mem),
         }
     }

@@ -21,9 +21,22 @@ const QUESTION_BG: u32 = 0xFFD7_0000;
 /// Original печатает перед вопросом сообщение `0x5B` (`sub_D162`): вспышка
 /// сверхновой. `0x5C` в том же вызове — служебный байт, включающий декодер.
 const NOVA: &str = "The Sun Is Going Nova!";
-/// Атрибут `0x1F`: белые чернила по синему фону ZX. Так original показывает
-/// сообщение об успешной сдаче первой миссии.
+/// Атрибут `0x1F`: белые чернила по фиолетовому фону ZX (`paper 3`) — заставка
+/// 3-й миссии. Брифинг после согласия идёт по красному (`0x17`), финал — по
+/// синему (`0x0F`), как и благодарность первой миссии.
+const MISSION3_OFFER_BG: u32 = 0xFFD7_00D7;
+const MISSION3_BRIEF_BG: u32 = QUESTION_BG;
 const COMPLETE_BG: u32 = 0xFF00_00D7;
+
+/// Текст вопроса 3-й миссии из `docs/z80/mission3.md`: регистр и формулировка
+/// сохранены. Переносы строк делает нативный слой по ширине экрана.
+const MISSION3_OFFER: &str = "A BRAVE COMMANDER\nFOR A SPECIAL MISSION\n\nAre you interested (Y/N)?";
+/// Имя планеты original генерирует из `PilotGalaxyData0`: это фиксированная
+/// система галактики, не текущая (`PlanetPresent`) и не выбранная на карте
+/// цель (`PlanetName`). В брифинге имя идёт один раз в обычном регистре, а в
+/// приказе — капсом.
+const MISSION3_BRIEF: &str = "The Thargons are using the space station at {planet} as a base for their invasion.\n\nYOUR MISSION:\n\nTO DESTROY THE SPACE STATION AT {PLANET}\n\nTake this E.C.M.System Jammer.\n\nGOOD LUCK!";
+const MISSION3_COMPLETE: &str = "Inhabitants of {planet} awards you their highest honour - the Atloetxe-Ouesmale.\n\nLIVE LONG AND PROSPER!";
 
 /// Нарисовать вопрос миссии с подсветкой выбранного ответа.
 pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
@@ -73,6 +86,150 @@ pub(crate) fn draw_completion(frame: &mut Frame) {
         );
         frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
     });
+}
+
+/// Нативный экран диалога 3-й миссии. Все тексты и цвета повторяют original;
+/// нативный слой только закрывает его цикл ожидания клавиши. Имя планеты
+/// берётся из состояния игры, а переносы считаются по ширине экрана: в original
+/// длинная строка может обрываться посреди слова.
+pub(crate) fn draw_mission3(
+    frame: &mut Frame,
+    prompt: crate::app::Mission3Prompt,
+    planet: &str,
+) {
+    use crate::app::Mission3Prompt;
+    match prompt {
+        Mission3Prompt::Offer { accept } => {
+            // Original центрирует всё объявление; слева остаётся только выбор
+            // Y/N и подсказка, которая рисуется ниже текста.
+            draw_screen(frame, MISSION3_OFFER_BG, "", |frame, area| {
+                draw_centered(frame, area.x, area.top, "WANTED", area.step);
+                draw_wrapped_centered(frame, area, MISSION3_OFFER, 2);
+                let y = area.top + area.step * 7;
+                draw_answer(frame, area.x, y, "Y - Accept", accept, area.step);
+                draw_answer(
+                    frame,
+                    area.x,
+                    y + area.step * 2,
+                    "N - Refuse",
+                    !accept,
+                    area.step,
+                );
+                frame.draw_text(
+                    ZX_FONT,
+                    area.x,
+                    area.hint,
+                    "Y/N Or Arrows, Enter",
+                    GREY,
+                    area.scale,
+                );
+            });
+        }
+        Mission3Prompt::Briefing => {
+            let text = MISSION3_BRIEF
+                .replace("{planet}", planet)
+                .replace("{PLANET}", &planet.to_uppercase());
+            draw_screen(frame, MISSION3_BRIEF_BG, "MISSION", |frame, area| {
+                draw_wrapped(frame, area, &text, 2);
+                frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
+            });
+        }
+        Mission3Prompt::Complete => {
+            let text = MISSION3_COMPLETE.replace("{planet}", planet);
+            draw_screen(frame, COMPLETE_BG, "MISSION COMPLETE", |frame, area| {
+                draw_wrapped(frame, area, &text, 3);
+                frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
+            });
+        }
+    }
+}
+
+/// Печать текста с переносом по словам и тем же межстрочным интервалом.
+/// Пустые строки original сохраняются как пропущенная строка экрана.
+fn draw_wrapped(frame: &mut Frame, area: TextArea, text: &str, first: i32) {
+    let width = ((frame.width as i32 - 2 * area.x) / area.step.max(1)).max(1) as usize;
+    let last = ((area.hint - area.top) / area.step.max(1)).max(0);
+    for (i, line) in wrap_text(text, width).into_iter().enumerate() {
+        let row = first + i as i32;
+        if row >= last {
+            break;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            area.top + area.step * row,
+            &line,
+            WHITE,
+            area.scale,
+        );
+    }
+}
+
+/// Печать центрированной строки тем же шрифтом, что и остальной текст.
+fn draw_centered(frame: &mut Frame, x: i32, y: i32, text: &str, c: i32) {
+    let width = text.chars().count() * c.max(1) as usize;
+    let left = centered_x(frame.width, x, width);
+    frame.draw_text(ZX_FONT, left, y, text, WHITE, (c / 8).max(1) as usize);
+}
+
+/// Печать объявления по центру: переносы по словам, каждая строка центрируется
+/// отдельно. Y/N-выбор вызывающий рисует сам слева.
+fn draw_wrapped_centered(frame: &mut Frame, area: TextArea, text: &str, first: i32) {
+    let width = ((frame.width as i32 - 2 * area.x) / area.step.max(1)).max(1) as usize;
+    let last = ((area.hint - area.top) / area.step.max(1)).max(0);
+    for (i, line) in wrap_text(text, width).into_iter().enumerate() {
+        let row = first + i as i32;
+        if row >= last || line.is_empty() {
+            continue;
+        }
+        let text_width = line.chars().count() * area.step.max(1) as usize;
+        let x = centered_x(frame.width, area.x, text_width);
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            area.top + area.step * row,
+            &line,
+            WHITE,
+            area.scale,
+        );
+    }
+}
+
+/// Горизонтальная координата строки, CENTRED внутри доступной области.
+fn centered_x(frame_width: usize, margin: i32, text_width: usize) -> i32 {
+    let free = frame_width.saturating_sub((2 * margin).max(0) as usize);
+    margin + free.saturating_sub(text_width) as i32 / 2
+}
+
+/// Разбить текст на строки, не разрывая слова. В original перенос может
+/// пройтись по середине слова; здесь этого быть не должно.
+fn wrap_text(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            if line.is_empty() {
+                line.push_str(word);
+            } else if line.chars().count() + 1 + word.chars().count() <= width {
+                line.push(' ');
+                line.push_str(word);
+            } else {
+                lines.push(std::mem::take(&mut line));
+                line.push_str(word);
+            }
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    lines
 }
 
 /// Координаты текста на типовом экране миссии.
@@ -302,6 +459,52 @@ mod tests {
         assert!(
             white_in_nova_row > 0,
             "фраза The Sun Is Going Nova! не нарисована"
+        );
+    }
+
+    #[test]
+    fn mission3_text_takes_planet_name_from_state() {
+        let brief = MISSION3_BRIEF
+            .replace("{planet}", "Anleis")
+            .replace("{PLANET}", &"Anleis".to_uppercase());
+        let complete = MISSION3_COMPLETE.replace("{planet}", "Anleis");
+        assert!(brief.contains("station at Anleis as a base"));
+        assert!(brief.contains("STATION AT ANLEIS"));
+        assert!(complete.contains("Inhabitants of Anleis awards"));
+        assert!(!(brief + &complete).contains('{'));
+    }
+
+    #[test]
+    fn mission3_offer_lines_are_centred() {
+        let frame = Frame::new(256, 192);
+        let c = text_step(&frame);
+        let area = text_origin(&frame, c);
+        let text = "FOR A SPECIAL MISSION";
+        let width = text.chars().count() * c as usize;
+        let x = centered_x(frame.width, area.x, width);
+        assert!(x > area.x, "строка объявления не сдвинута от левого края");
+        let left = x - area.x;
+        let right = frame.width as i32 - area.x - x - width as i32;
+        assert!(
+            (left - right).abs() <= 1,
+            "строка не по центру: слева {left}, справа {right}"
+        );
+    }
+
+    #[test]
+    fn mission3_wrap_keeps_words_whole() {
+        let lines = wrap_text(
+            "The Thargons are using the space station at Anleis as a base for their invasion.",
+            25,
+        );
+        assert_eq!(
+            lines,
+            [
+                "The Thargons are using",
+                "the space station at",
+                "Anleis as a base for",
+                "their invasion.",
+            ]
         );
     }
 }

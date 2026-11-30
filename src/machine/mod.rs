@@ -160,6 +160,13 @@ pub struct Spectrum {
     /// Символ, который нативный диалог миссии отдаёт original вместо чтения
     /// `PressKeyPrnSymbol` (`0xFF` — ответа ещё нет).
     pub mission_answer: u8,
+    /// Токен последнего сообщения original (номер из `D` на входе `sub_D162`).
+    ///
+    /// Диалоги миссий используют один цикл ожидания и один адрес возврата,
+    /// поэтому нативный слой различает их по номеру сообщения, а не по атрибуту
+    /// заливки: синий цвет есть и у благодарности первой миссии, и у финала
+    /// третьей.
+    pub last_message_token: u8,
     /// HD-слой нативного рендера (см. [`display::Frame`]): поверхность в
     /// разрешении области показа окна. ZX-кадр (256x192) показывается
     /// целым множителем, а нативные хуки рисуют в этот слой поверх него
@@ -235,6 +242,7 @@ impl Spectrum {
             load_requested: false,
             load_wait_game: false,
             mission_answer: 0xFF,
+            last_message_token: 0,
             hd: display::Frame::new(display::ZX_W, display::ZX_H),
             game_msg: GameMsgTap::default(),
         }

@@ -130,6 +130,26 @@ pub(crate) fn print_message1_a_hook(cpu: &mut Z80, m: &mut Spectrum) -> u64 {
     }
 }
 
+/// Вход в `sub_D162` (`0xD162`): здесь `D` — номер сообщения, которое original
+/// сейчас выведет на фиолетовом/красном/синем фоне. `PrintMessage2` нельзя
+/// использовать для observing: при раскрытии токенов он вызывается рекурсивно
+/// и `A` в нём давно уже код символа, а не номер сообщения.
+const SUB_D162: u16 = 0xD162;
+
+/// Observing-хук на входе `sub_D162`. Само сообщение печатает Z80; хук только
+/// запоминает его номер и исполняет первую команду original `push hl`.
+pub(crate) fn mission_message_hook(cpu: &mut Z80, m: &mut Spectrum) -> u64 {
+    m.last_message_token = cpu.d;
+    let sp = cpu.sp.wrapping_sub(2);
+    cpu.sp = sp;
+    m.mem[sp as usize] = cpu.l;
+    m.mem[sp as usize + 1] = cpu.h;
+    bump_r(cpu, 1);
+    cpu.pc = SUB_D162 + 1;
+    m.hook_yield = true;
+    11
+}
+
 /// Хвост `PrintMessage1_A` с `0xD443`: `ld hl,(word_F11A)` (16) + `ld d,a` (4)
 /// + `inc d` (4), затем цикл `dec d / jp z,0xD454 / ld bc,0FFFFh / xor a /
 /// cpir / jr 0xD448`, отыскивающий `A`-ю по счёту строку токена. `pre_cycles`/

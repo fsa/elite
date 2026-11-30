@@ -47,8 +47,10 @@ const OFF_ENERGY_UNIT: usize = 55;
 const OFF_DOCKING_COMPUTER: usize = 56;
 /// `PilotGalacticHyper`.
 const OFF_GALACTIC: usize = 57;
-/// `PilotExtWeapon`: бит 6 — устройство невидимости.
+/// `PilotExtWeapon`: бит 6 — устройство невидимости, бит 7 — Jammer 3-й миссии.
 const OFF_EXT_WEAPON: usize = 0x5C;
+const EXT_CLOAKING_DEVICE: u8 = 0x40;
+const EXT_ECM_JAMMER: u8 = 0x80;
 
 /// Флаги оборудования в порядке `Cmd_L_PilotInfo` (таблица `loc_F098+2`).
 const EQUIPMENT_FLAGS: [(usize, &str); 6] = [
@@ -244,11 +246,18 @@ impl Default for Status {
 
 /// Список установленного оборудования в порядке `Cmd_L_PilotInfo`:
 /// шесть флагов, четыре лазера, компьютер и устройство невидимости.
+/// Jammer заменяет название ECM, а не добавляет отдельную строку.
 fn read_equipment(block: &[u8]) -> Vec<String> {
     let mut list = Vec::new();
     for &(off, name) in &EQUIPMENT_FLAGS {
         if block[off] != 0 {
-            list.push(name.to_string());
+            // `Cmd_L_PilotInfo` печатает вместо `E.C.M.System` токен `0xCF`
+            // (`E.C.M.System Jammer`), когда взведён бит 7 `PilotExtWeapon`.
+            if off == OFF_ECM && block[OFF_EXT_WEAPON] & EXT_ECM_JAMMER != 0 {
+                list.push("E.C.M.System Jammer".to_string());
+            } else {
+                list.push(name.to_string());
+            }
         }
     }
     for (i, &mount) in MOUNTS.iter().enumerate() {
@@ -263,7 +272,7 @@ fn read_equipment(block: &[u8]) -> Vec<String> {
     if block[OFF_ALIEN] & 1 != 0 {
         list.push("Alien Computer".to_string());
     }
-    if block[OFF_EXT_WEAPON] & 0x40 != 0 {
+    if block[OFF_EXT_WEAPON] & EXT_CLOAKING_DEVICE != 0 {
         list.push("Cloaking Device".to_string());
     }
     list

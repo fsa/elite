@@ -109,6 +109,38 @@ struct MissionPrompt {
 #[derive(Clone, Copy)]
 struct MissionCompletePrompt;
 
+/// Фаза короткого сеанса 3-й миссии. Логика и запись флагов остаются в Z80;
+/// нативный слой только показывает свои экраны и подставляет клавишу.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mission3Step {
+    /// Нативный вопрос `Y/N`, Z80 стоит в `sub_E1F7`.
+    Prompt,
+    /// Ответ передан original: ждём его следующий диалог или отказ.
+    AwaitBriefing,
+    /// Брифинг/поздравление на экране, Z80 стоит.
+    Message,
+    /// Enter принят: вернуть клавишу original и снять перехват.
+    Dismiss,
+}
+
+#[derive(Clone, Copy)]
+struct Mission3Session {
+    step: Mission3Step,
+    accept: bool,
+    /// `Y/N` уже отдан original: повтор закрыл бы следующий цикл ожидания.
+    answer_sent: bool,
+    /// Защита от застревания, если original не дошёл до следующего ожидания.
+    wait_frames: u16,
+}
+
+/// Нативный экран поверх диалога 3-й миссии original.
+#[derive(Clone, Copy)]
+pub(crate) enum Mission3Prompt {
+    Offer { accept: bool },
+    Briefing,
+    Complete,
+}
+
 /// Частота кадров ZX Spectrum: 50 кадров в секунду (кадр каждые 20 мс).
 const Z80_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
 /// Целевая частота отображения. Держим 50 Гц, чтобы 1 кадр рендера = 1 кадр
@@ -230,6 +262,10 @@ struct App<'a> {
     mission_prompt: Option<MissionPrompt>,
     /// Сообщение об успешной сдаче первой миссии (синее окно original).
     mission_complete_prompt: Option<MissionCompletePrompt>,
+    /// Сеанс диалога 3-й миссии, который original начал сам после стыковки.
+    mission3_session: Option<Mission3Session>,
+    /// Экран 3-й миссии поверх ожидания клавиши original.
+    mission3_prompt: Option<Mission3Prompt>,
     /// Экран полёта (F1) — нативный рендер по данным Z80. Пока он активен,
     /// окно занимает вид из кабины и нативная приборная панель; эмулятор
     /// продолжает работать и задаёт мир, поэтому ввод идёт в игру.
@@ -388,6 +424,8 @@ impl<'a> App<'a> {
             mission_session: None,
             mission_prompt: None,
             mission_complete_prompt: None,
+            mission3_session: None,
+            mission3_prompt: None,
             flight: flight::Flight::with_debug(opts.debug),
             was_at_station,
             splash: splash::Splash::with_debug(opts.debug),
@@ -620,6 +658,7 @@ impl<'a> App<'a> {
             emu_screen,
             system: world::current_system_name(&self.machine.mem),
             planet: world::selected_planet_name(&self.machine.mem),
+            mission_planet: world::mission_planet_name(&self.machine.mem),
             // Миссии читаются из снимка в конце прохода `GameMain`, а не из
             // живой памяти в середине кадра: нативный слой не привязан к Z80.
             missions: crate::state::MissionInfo::from_memory(self.machine.game_state()),

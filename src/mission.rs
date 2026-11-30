@@ -14,14 +14,19 @@ use crate::state::MissionInfo;
 /// `PilotExtWeapon`: бит 5 — пассажиры в трюме, бит 0 — миссия уже выдавалась.
 const EXT_REFUGEES: u8 = 0x20;
 const EXT_ISSUED: u8 = 0x01;
+/// `PilotExtWeapon`: бит 7 — выдан ECM Jammer 3-й миссии, бит 3 — миссия сдана.
+const EXT_MISSION3_JAMMER: u8 = 0x80;
+const EXT_MISSION3_DONE: u8 = 0x08;
 /// `JumpCountdown`: original обнуляет `PilotMission1` в начале гиперпрыжка.
 /// Нативный слой запоминает прыжок после посадки, чтобы сдача предлагалась
 /// даже если живые флаги original уже изменились по другой ветке.
 const JUMP_COUNTDOWN: usize = 0xDBA1;
 
-/// Атрибут заливки `sub_D162`: `0x0F` — белый по синему (благодарность),
-/// `0x17` — белый по красному (вопрос о беженцах).
+/// Атрибут заливки `sub_D162`: `0x0F` — белый по синему, `0x17` — белый по
+/// красному, `0x1F` — белый по фиолетовому (вопрос 3-й миссии).
 const Z80_MESSAGE_ATTR: usize = 0x5820;
+const ATTR_OFFER3: u8 = 0x1F;
+const ATTR_BRIEF3: u8 = 0x17;
 const ATTR_THANKS: u8 = 0x0F;
 
 /// Живой блок командира (`PilotName = 0xD054`) и смещения внутри него.
@@ -47,6 +52,13 @@ const OFFER_CALLER: u16 = 0xE6D9;
 const OFFER_CALLER_ALT: u16 = 0xE780;
 /// Возврат из `sub_E1F7`, вызванного из `sub_D148` (сообщение сдачи).
 const THANKS_CALLER: u16 = 0xD11A;
+/// Возврат из `sub_E1F7`, вызванного из `loc_D123` (вопрос 3-й миссии).
+const MISSION3_OFFER_CALLER: u16 = 0xD12F;
+/// Номера сообщений `sub_D162`: вопрос, брифинг и финал 3-й миссии. Последний
+/// делит атрибут и адрес возврата с благодарностью первой (`0x0F`).
+const MSG_MISSION3_OFFER: u8 = 0x58;
+const MSG_MISSION3_BRIEF: u8 = 0x59;
+const MSG_MISSION3_DONE: u8 = 0x0A;
 
 /// Сообщение миссии, которое должен показать нативный слой.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +67,12 @@ pub enum MissionMessage {
     RefugeeOffer { marines: bool },
     /// Пассажиры доставлены: синее окно благодарности.
     RefugeeThanks,
+    /// Original предлагает 3-ю миссию сразу после посадки/прыжка.
+    Mission3Offer,
+    /// После согласия original выдал Jammer и ждёт закрытия брифинга.
+    Mission3Briefing,
+    /// Станция таргонов уничтожена: синее окно завершения 3-й миссии.
+    Mission3Complete,
 }
 
 /// Наблюдатель состояния миссий. Хранит снимок полей и события, уже показанные
@@ -75,6 +93,11 @@ pub struct Missions {
     boarding_done: bool,
     /// После посадки был гиперпрыжок: сдача доступна на следующей станции.
     delivery_ready: bool,
+    /// Три диалога 3-й миссии original повторяет в цикле ожидания, пока не
+    /// получит клавишу: показываем каждый только один раз.
+    mission3_offer_announced: bool,
+    mission3_brief_announced: bool,
+    mission3_complete_announced: bool,
 }
 
 impl Missions {
@@ -90,6 +113,15 @@ impl Missions {
         }
         if !self.thanks_available() {
             self.thanks_announced = false;
+        }
+        if !matches!(self.info.mission3, 1 | 2) {
+            self.mission3_offer_announced = false;
+        }
+        if self.info.mission3 != 3 || self.info.ext_weapon & EXT_MISSION3_JAMMER == 0 {
+            self.mission3_brief_announced = false;
+        }
+        if self.info.ext_weapon & EXT_MISSION3_DONE == 0 {
+            self.mission3_complete_announced = false;
         }
     }
 
@@ -124,6 +156,11 @@ impl Missions {
     /// Снять защёлку после конца нативной анимации.
     pub fn release_nova(&mut self) {
         self.nova_latch = false;
+    }
+
+    /// Живое состояние 3-й миссии после последнего `update()`.
+    pub fn mission3(&self) -> u8 {
+        self.info.mission3
     }
 
     /// Ветка original: беженцы (`PilotRating2 < 0x84`) или десант.
@@ -195,7 +232,7 @@ impl Missions {
     /// `sub_D162` и вопрос `Y/N` используют один цикл `sub_E1F7`, поэтому PC
     /// одного недостаточно: различаем вызов по адресу возврата на стеке Z80 и
     /// по атрибуту заливки сообщения.
-    pub fn observe_z80(&mut self, pc: u16, sp: u16, mem: &[u8]) {
+    pub fn observe_z80(&mut self, pc: u16, sp: u16, mem: &[u8], message_token: u8) {
         if !(WAIT_PC_START..=WAIT_PC_END).contains(&pc)
             || mem.get(PRESS_KEY_SYMBOL).copied() != Some(NO_KEY)
         {
@@ -206,6 +243,7 @@ impl Missions {
         };
         let caller = u16::from_le_bytes([bytes[0], bytes[1]]);
         self.update(mem);
+        let attr = mem.get(Z80_MESSAGE_ATTR).copied().unwrap_or(0);
         match caller {
             OFFER_CALLER | OFFER_CALLER_ALT
                 if self.offer_available && !self.offer_announced =>
@@ -215,8 +253,39 @@ impl Missions {
                     marines: self.marines(),
                 });
             }
+            MISSION3_OFFER_CALLER
+                if message_token == MSG_MISSION3_OFFER
+                    && attr == ATTR_OFFER3
+                    && matches!(self.info.mission3, 1 | 2)
+                    && !self.mission3_offer_announced =>
+            {
+                self.mission3_offer_announced = true;
+                self.pending = Some(MissionMessage::Mission3Offer);
+            }
             THANKS_CALLER
-                if mem.get(Z80_MESSAGE_ATTR).copied() == Some(ATTR_THANKS)
+                if message_token == MSG_MISSION3_BRIEF
+                    && attr == ATTR_BRIEF3
+                    && self.info.mission3 == 3
+                    && self.info.ext_weapon & EXT_MISSION3_JAMMER != 0
+                    && !self.mission3_brief_announced =>
+            {
+                self.mission3_brief_announced = true;
+                self.pending = Some(MissionMessage::Mission3Briefing);
+            }
+            // Финал 3-й миссии и благодарность первой имеют одинаковый
+            // адрес возврата и атрибут. Проверяем токен раньше, иначе при
+            // обоих выставленных битах сообщение ушло бы не туда.
+            THANKS_CALLER
+                if message_token == MSG_MISSION3_DONE
+                    && attr == ATTR_THANKS
+                    && self.info.ext_weapon & EXT_MISSION3_DONE != 0
+                    && !self.mission3_complete_announced =>
+            {
+                self.mission3_complete_announced = true;
+                self.pending = Some(MissionMessage::Mission3Complete);
+            }
+            THANKS_CALLER
+                if attr == ATTR_THANKS
                     && self.info.ext_weapon & (EXT_REFUGEES | EXT_ISSUED)
                         == EXT_REFUGEES | EXT_ISSUED
                     && !self.thanks_announced =>
@@ -233,11 +302,27 @@ impl Missions {
         self.pending.take()
     }
 
+    /// Сообщение 3-й миссии, если original ждёт клавиши именно в нём.
+    ///
+    /// Обычный опрос может наткнуться и на диалог первой миссии: он должен
+    /// остаться в очереди для сеанса с commander, а не пропасть.
+    pub fn mission3_message(&self) -> Option<MissionMessage> {
+        match self.pending {
+            Some(m @ (MissionMessage::Mission3Offer
+            | MissionMessage::Mission3Briefing
+            | MissionMessage::Mission3Complete)) => Some(m),
+            _ => None,
+        }
+    }
+
     /// Сообщение уже показано и обработано нативным экраном.
     pub fn acknowledge(&mut self, message: MissionMessage) {
         match message {
             MissionMessage::RefugeeOffer { .. } => self.offer_announced = true,
             MissionMessage::RefugeeThanks => self.thanks_announced = true,
+            MissionMessage::Mission3Offer => self.mission3_offer_announced = true,
+            MissionMessage::Mission3Briefing => self.mission3_brief_announced = true,
+            MissionMessage::Mission3Complete => self.mission3_complete_announced = true,
         }
         if self.pending == Some(message) {
             self.pending = None;
@@ -402,7 +487,7 @@ mod tests {
         let mut memory = triggered();
         memory[0x4116] = 0xD9;
         memory[0x4117] = 0xE6;
-        m.observe_z80(0xE1FD, 0x4116, &memory);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_OFFER);
         assert_eq!(
             m.take_message(),
             Some(MissionMessage::RefugeeOffer { marines: false })
@@ -416,7 +501,7 @@ mod tests {
         // Реальный прогон original: `sub_E776` ждёт ответа с возвратом E780.
         memory[0x4116] = 0x80;
         memory[0x4117] = 0xE7;
-        m.observe_z80(0xE1FD, 0x4116, &memory);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_OFFER);
         assert_eq!(
             m.take_message(),
             Some(MissionMessage::RefugeeOffer { marines: false })
@@ -431,8 +516,58 @@ mod tests {
         memory[0xD0B0] = EXT_REFUGEES | EXT_ISSUED;
         memory[0x4116] = 0x1A;
         memory[0x4117] = 0xD1;
-        m.observe_z80(0xE1FD, 0x4116, &memory);
+        m.observe_z80(0xE1FD, 0x4116, &memory, 0x0F);
         assert_eq!(m.take_message(), Some(MissionMessage::RefugeeThanks));
+    }
+
+    #[test]
+    fn z80_recognizes_mission3_offer() {
+        let mut m = Missions::default();
+        let mut memory = mem();
+        memory[0xD0AF] = 1;
+        memory[0xD0B0] = 0x04;
+        memory[Z80_MESSAGE_ATTR] = ATTR_OFFER3;
+        memory[0x4116] = 0x2F;
+        memory[0x4117] = 0xD1;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_OFFER);
+        assert_eq!(m.take_message(), Some(MissionMessage::Mission3Offer));
+    }
+
+    #[test]
+    fn z80_recognizes_mission3_briefing() {
+        let mut m = Missions::default();
+        let mut memory = mem();
+        memory[0xD0AF] = 3;
+        memory[0xD0B0] = EXT_MISSION3_JAMMER;
+        memory[Z80_MESSAGE_ATTR] = ATTR_BRIEF3;
+        memory[0x4116] = 0x1A;
+        memory[0x4117] = 0xD1;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_BRIEF);
+        assert_eq!(m.take_message(), Some(MissionMessage::Mission3Briefing));
+    }
+
+    #[test]
+    fn z80_recognizes_mission3_completion_by_token() {
+        let mut m = Missions::default();
+        let mut memory = mem();
+        memory[0xD0B0] = EXT_MISSION3_DONE;
+        memory[Z80_MESSAGE_ATTR] = ATTR_THANKS;
+        memory[0x4116] = 0x1A;
+        memory[0x4117] = 0xD1;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_DONE);
+        assert_eq!(m.take_message(), Some(MissionMessage::Mission3Complete));
+    }
+
+    #[test]
+    fn mission3_completion_is_not_mistaken_for_refugee_thanks() {
+        let mut m = Missions::default();
+        let mut memory = mem();
+        memory[0xD0B0] = EXT_REFUGEES | EXT_ISSUED | EXT_MISSION3_DONE;
+        memory[Z80_MESSAGE_ATTR] = ATTR_THANKS;
+        memory[0x4116] = 0x1A;
+        memory[0x4117] = 0xD1;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_DONE);
+        assert_eq!(m.take_message(), Some(MissionMessage::Mission3Complete));
     }
 
     #[test]

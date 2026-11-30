@@ -3,8 +3,8 @@
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, MissionCompletePrompt, MissionPrompt, MissionSession, MissionSessionStep,
-    StationNativePending,
+    App, Mission3Prompt, Mission3Session, Mission3Step, MissionCompletePrompt, MissionPrompt,
+    MissionSession, MissionSessionStep, StationNativePending,
 };
 use crate::equip;
 use crate::flight;
@@ -19,6 +19,8 @@ use crate::world;
 
 /// PC команды `ld a,(PressKeyPrnSymbol)` в цикле `sub_E1F7`.
 const MISSION_PROMPT_READ_PC: u16 = 0xE1FD;
+/// Сколько кадров ждать следующий диалог после согласия на 3-ю миссию.
+const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
 /// Перехват чтения `PressKeyPrnSymbol` в цикле `sub_E1F7`.
 ///
 /// Обычный опрос матрицы успевает перезаписать символ до того, как Z80
@@ -54,6 +56,8 @@ impl App<'_> {
         self.mission_session = None;
         self.mission_prompt = None;
         self.mission_complete_prompt = None;
+        self.mission3_session = None;
+        self.mission3_prompt = None;
         self.machine.mission_answer = 0xFF;
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
     }
@@ -811,10 +815,141 @@ impl App<'_> {
     pub(super) fn poll_z80_mission_message(&mut self) -> Option<mission::MissionMessage> {
         let pc = self.machine.cpu.pc;
         let sp = self.machine.cpu.sp;
-        self.missions.observe_z80(pc, sp, &self.machine.mem);
+        let token = self.machine.last_message_token;
+        self.missions.observe_z80(pc, sp, &self.machine.mem, token);
         let message = self.missions.take_message()?;
         self.missions.acknowledge(message);
         Some(message)
+    }
+
+    /// Опрос только диалогов 3-й миссии. Сообщения первой миссии остаются в
+    /// очереди и позже забираются сеансом с commander.
+    pub(super) fn poll_z80_mission3_message(&mut self) -> Option<mission::MissionMessage> {
+        let pc = self.machine.cpu.pc;
+        let sp = self.machine.cpu.sp;
+        let token = self.machine.last_message_token;
+        self.missions.observe_z80(pc, sp, &self.machine.mem, token);
+        let message = self.missions.mission3_message()?;
+        self.missions.acknowledge(message);
+        Some(message)
+    }
+
+    /// Original начал диалог 3-й миссии сам. Открываем нативный экран и
+    /// перехватываем чтение клавиши; все игровые записи делает сам original.
+    pub(super) fn start_z80_mission3_session(&mut self, message: mission::MissionMessage) -> bool {
+        let prompt = match message {
+            mission::MissionMessage::Mission3Offer => Mission3Prompt::Offer { accept: true },
+            mission::MissionMessage::Mission3Briefing => Mission3Prompt::Briefing,
+            mission::MissionMessage::Mission3Complete => Mission3Prompt::Complete,
+            _ => return false,
+        };
+        self.machine.mission_answer = 0xFF;
+        self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
+        // Заморозка нативной станции вызвала бы `close_all_native()` и сняла
+        // только что открытый диалог. Original сам дойдёт до своего цикла, а
+        // станция снова перейдёт под нативный интерфейс после диалога.
+        self.cancel_pending_station();
+        self.mission3_prompt = Some(prompt);
+        let step = if message == mission::MissionMessage::Mission3Offer {
+            Mission3Step::Prompt
+        } else {
+            Mission3Step::Message
+        };
+        self.mission3_session = Some(Mission3Session {
+            step,
+            accept: true,
+            answer_sent: false,
+            wait_frames: 0,
+        });
+        true
+    }
+
+    /// Один кадр сеанса 3-й миссии. Как и в первой миссии, пока диалог открыт,
+    /// Z80 стоит, а ответ подставляется через хук `PressKeyPrnSymbol`.
+    pub(super) fn step_mission3_session(&mut self, z80_frames: u64) -> bool {
+        let Some(mut session) = self.mission3_session else {
+            return false;
+        };
+        if z80_frames == 0 && !matches!(session.step, Mission3Step::Prompt | Mission3Step::Message)
+        {
+            return false;
+        }
+        match session.step {
+            Mission3Step::Prompt | Mission3Step::Message => false,
+            Mission3Step::AwaitBriefing => {
+                self.machine.release_all_keys();
+                // Original читает `PressKeyPrnSymbol` в цикле и возвращается с
+                // ответом. Отдаём его один раз: иначе та же клавиша закроет
+                // следующий диалог, если брифинг не поместился в этот кадр.
+                if session.answer_sent {
+                    self.machine.mission_answer = 0xFF;
+                } else {
+                    self.machine.mission_answer = if session.accept { 0x59 } else { 0x4E };
+                    session.answer_sent = true;
+                }
+                self.machine.run_frames(1);
+                self.machine.mission_answer = 0xFF;
+                let message = self.poll_z80_mission3_message();
+                if message == Some(mission::MissionMessage::Mission3Briefing) {
+                    session.step = Mission3Step::Message;
+                    self.mission3_prompt = Some(Mission3Prompt::Briefing);
+                    self.mission3_session = Some(session);
+                    return true;
+                }
+                // Отказ original просто обнуляет `PilotMission3`. Брифинг может
+                // прийти позже, поэтому ждём его несколько кадров.
+                session.wait_frames = session.wait_frames.saturating_add(1);
+                let mut missions = self.missions.clone();
+                missions.update(&self.machine.mem);
+                if missions.mission3() == 0 || session.wait_frames >= MISSION3_BRIEF_WAIT_FRAMES {
+                    self.end_mission3_session();
+                } else {
+                    self.mission3_session = Some(session);
+                }
+                return true;
+            }
+            Mission3Step::Dismiss => {
+                self.machine.release_all_keys();
+                self.machine.mission_answer = 0x0D;
+                self.machine.run_frames(1);
+                self.end_mission3_session();
+                return true;
+            }
+        }
+    }
+
+    /// Ответ на вопрос 3-й миссии: следующий кадр передаст `Y/N` original.
+    pub(super) fn answer_mission3_prompt(&mut self, accept: bool) {
+        if let Some(Mission3Prompt::Offer { accept: current }) = self.mission3_prompt.as_mut() {
+            *current = accept;
+        }
+        if let Some(session) = self.mission3_session.as_mut() {
+            session.accept = accept;
+            session.step = Mission3Step::AwaitBriefing;
+        }
+    }
+
+    pub(super) fn toggle_mission3_prompt(&mut self) {
+        if let Some(Mission3Prompt::Offer { accept }) = self.mission3_prompt.as_mut() {
+            *accept = !*accept;
+            if let Some(session) = self.mission3_session.as_mut() {
+                session.accept = *accept;
+            }
+        }
+    }
+
+    /// Брифинг/поздравление закрыто: original получит Enter на следующем кадре.
+    pub(super) fn acknowledge_mission3_message(&mut self) {
+        if let Some(session) = self.mission3_session.as_mut() {
+            session.step = Mission3Step::Dismiss;
+        }
+    }
+
+    fn end_mission3_session(&mut self) {
+        self.machine.remove_hook(MISSION_PROMPT_READ_PC);
+        self.machine.mission_answer = 0xFF;
+        self.mission3_session = None;
+        self.mission3_prompt = None;
     }
 
     /// Подтвердить синее окно благодарности: следующий кадр сеанса передаст
@@ -843,6 +978,8 @@ impl App<'_> {
         if self.mission_session.is_some()
             || self.mission_prompt.is_some()
             || self.mission_complete_prompt.is_some()
+            || self.mission3_session.is_some()
+            || self.mission3_prompt.is_some()
             || self.menu
             || self.machine.intro_seen
             || !flight::z80_is_docked(&self.machine.mem)

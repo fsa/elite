@@ -819,6 +819,45 @@ impl App<'_> {
             }
         }
 
+        // Диалоги 3-й миссии: original уже ждёт клавишу в своём цикле. Ввод
+        // принадлежит нативному экрану и в Z80 не уходит.
+        if self.mission3_prompt.is_some() {
+            if !repeat {
+                match self.mission3_prompt {
+                    Some(super::Mission3Prompt::Offer { .. }) => match code {
+                        KeyCode::KeyY => self.answer_mission3_prompt(true),
+                        KeyCode::KeyN => self.answer_mission3_prompt(false),
+                        KeyCode::ArrowLeft
+                        | KeyCode::ArrowRight
+                        | KeyCode::ArrowUp
+                        | KeyCode::ArrowDown => self.toggle_mission3_prompt(),
+                        KeyCode::Enter => {
+                            let accept = match self.mission3_prompt {
+                                Some(super::Mission3Prompt::Offer { accept }) => accept,
+                                _ => true,
+                            };
+                            self.answer_mission3_prompt(accept);
+                        }
+                        _ => {}
+                    },
+                    Some(super::Mission3Prompt::Briefing)
+                    | Some(super::Mission3Prompt::Complete) => {
+                        if matches!(
+                            code,
+                            KeyCode::Enter | KeyCode::Space | KeyCode::KeyY | KeyCode::KeyN
+                        ) {
+                            self.acknowledge_mission3_message();
+                        }
+                    }
+                    None => {}
+                }
+            }
+            if let Some((row, bit)) = matrix_pos(code) {
+                self.matrix[row][bit as usize] = false;
+            }
+            return;
+        }
+
         // Синее сообщение о сдаче: original уже записал завершение миссии,
         // осталось закрыть его цикл ожидания клавиши.
         if self.mission_complete_prompt.is_some() {
@@ -859,7 +898,7 @@ impl App<'_> {
             return;
         }
         // Пока Z80 исполняет миссионные проверки, нативные экраны не переключаются.
-        if self.mission_session.is_some() {
+        if self.mission_session.is_some() || self.mission3_session.is_some() {
             return;
         }
 
