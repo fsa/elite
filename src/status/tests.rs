@@ -91,6 +91,96 @@ fn open_reads_equipment_in_original_order() {
     );
 }
 
+/// Cobra Mk IV (`byte_D08E`) добавляет строку типа и счётчики перед флагами
+/// оборудования. Original нормализует ячейку через `set 7`: `7F`/`FF` — одна,
+/// `FE` — две, `FD` — три, `FC` — четыре. Лазеры и компьютер остаются без числа.
+#[test]
+fn cobra_mk4_adds_ship_type_and_equipment_counts() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 0xFD; // маркер Cobra Mk IV (`sub_5FA1` пишет 0xFD)
+    mem[0xD085] = 0x7F; // ECM: 1 (бит 7 снят после стыковки)
+    mem[0xD088] = 0xFD; // Fuel Scoops: 3
+    mem[0xD08A] = 0xFE; // Energy Bomb: 2
+    mem[0xD08B] = 0xFC; // Energy Unit: 4
+    mem[0xD07D] = 1; // FRONT: pulse
+    mem[0xD086] = 1; // Alien Computer
+    let status = opened_with(&mem);
+    assert!(status.info.cobra_mk4);
+    assert_eq!(
+        status.info.equipment,
+        [
+            "1 E.C.M.System",
+            "3 Fuel Scoops",
+            "2 Energy Bomb",
+            "4 Energy Unit",
+            "Front Pulse Laser",
+            "Alien Computer",
+        ]
+    );
+}
+
+/// Активная ECM (`0xFF`) и неактивная (`0x7F`) — всё та же одна единица.
+#[test]
+fn cobra_mk4_active_ecm_prints_one() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 0xFD;
+    mem[0xD085] = 0xFF;
+    let status = opened_with(&mem);
+    assert_eq!(status.info.equipment, ["1 E.C.M.System"]);
+}
+
+/// Для Cobra Mk III страница не меняется: счётчики не печатаются даже тогда,
+/// когда в ячейке лежит несколько устройств.
+#[test]
+fn cobra_mk3_keeps_plain_equipment_names() {
+    let mut mem = fake_mem();
+    mem[0xD085] = 0xFF;
+    mem[0xD08B] = 0xFC;
+    let status = opened_with(&mem);
+    assert!(!status.info.cobra_mk4);
+    assert_eq!(status.info.equipment, ["E.C.M.System", "Energy Unit"]);
+}
+
+/// Код со старшим битом вне диапазона ASCII-цифр (`0xF4`) расшифровывается
+/// по той же формуле: `0x100 - 0xF4` — двенадцать устройств.
+#[test]
+fn cobra_mk4_decodes_out_of_range_count() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 1;
+    mem[0xD08B] = 0xF4;
+    let status = opened_with(&mem);
+    assert_eq!(status.info.equipment, ["12 Energy Unit"]);
+}
+
+/// Положительные значения из кастомных сейвов читаются как число устройств.
+#[test]
+fn cobra_mk4_accepts_positive_counts() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 1;
+    mem[0xD08B] = 4;
+    let status = opened_with(&mem);
+    assert_eq!(status.info.equipment, ["4 Energy Unit"]);
+}
+
+/// Строка типа — первая в списке параметров; остальные поля сдвигаются на строку вниз.
+#[test]
+fn cobra_ship_type_is_the_first_parameter_row() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 0xFD;
+    let status = opened_with(&mem);
+    let font = vec![0xFFu8; 0x300];
+    let mut f = Frame::new(1024, 768);
+    status.draw(&mut f, &font, &[]);
+
+    let l = draw::layout(1024, 768);
+    let x = l.margin + l.frame + 8 * l.text as i32;
+    let vx = x + "Ship Type".len() as i32 * 8 * l.text as i32;
+    let width = f.width as usize;
+    let px = |x: i32, y: i32| f.pixels()[y as usize * width + x as usize];
+    // Двоеточие после `Ship Type` — белое, как у остальных параметров.
+    assert_eq!(px(vx, l.first_row_y), crate::cockpit::FRAME_COLOR);
+}
+
 /// Без Jammer original печатает обычное `E.C.M.System`.
 #[test]
 fn ecm_without_jammer_keeps_original_name() {
@@ -98,6 +188,19 @@ fn ecm_without_jammer_keeps_original_name() {
     mem[0xD085] = 0xFF;
     let status = opened_with(&mem);
     assert_eq!(status.info.equipment, ["E.C.M.System"]);
+}
+
+/// Jammer заменяет только название: код `0x7F` в ECM всё ещё означает одно
+/// устройство. Original делает `set 7` перед счётчиком, поэтому `127` здесь
+/// не должен попадать на экран.
+#[test]
+fn cobra_mk4_jammer_prints_one_not_127() {
+    let mut mem = fake_mem();
+    mem[0xD08E] = 0xFD;
+    mem[0xD085] = 0x7F; // неактивная ECM с Jammer из 3-й миссии
+    mem[0xD0B0] = 0x80; // бит 7 PilotExtWeapon — Jammer
+    let status = opened_with(&mem);
+    assert_eq!(status.info.equipment, ["1 E.C.M.System Jammer"]);
 }
 
 /// Jammer без ECM не добавляет строку: original пропускает пустой флаг.
@@ -197,7 +300,7 @@ fn rating_names_follow_byte_f0b4() {
         (9, "Dangerous"),
         (10, "Deadly"),
         (24, "Deadly"),
-        (25, "Elite"),
+        (25, "---- E L I T E ----"),
     ] {
         let mut mem = fake_mem();
         mem[0xD061] = 0xFF; // R1 больше не влияет на выбор названия
@@ -206,6 +309,77 @@ fn rating_names_follow_byte_f0b4() {
         status.open(&mem, KLADOV_STATUS);
         assert_eq!(status.rating_text(), name, "R2={r2}");
     }
+}
+
+/// Ранг войны берётся из битов 3..1 `PilotRating2` и печатается только вместе с
+/// войной, как в `sub_D755`. Бит 6 добавляет `(In Reserve)`.
+#[test]
+fn war_rank_follows_sub_d755() {
+    for (r2, expected) in [
+        (0x83, Some("Lieutenant")),
+        (0x85, Some("Captain")),
+        (0x87, Some("Major")),
+        (0x89, Some("Colonel")),
+        (0x8B, Some("General")),
+        (0xC7, Some("Major (In Reserve)")),
+    ] {
+        let mut mem = fake_mem();
+        mem[0xD062] = r2;
+        mem[0xD08F] = 0x82; // война идёт
+        assert_eq!(
+            opened_with(&mem).info.rank.as_deref(),
+            expected,
+            "R2={r2:#04x}"
+        );
+    }
+}
+
+/// `sub_D755` не печатает ранг, если войны нет, бит 7 снят или стадия нулевая.
+#[test]
+fn war_rank_is_hidden_without_war_or_stage() {
+    let mut mem = fake_mem();
+    mem[0xD062] = 0x87;
+    assert_eq!(opened_with(&mem).info.rank, None, "войны нет");
+
+    mem[0xD08F] = 0x82;
+    mem[0xD062] = 0x81;
+    assert_eq!(opened_with(&mem).info.rank, None, "ранг ещё не получен");
+
+    mem[0xD062] = 0x07;
+    assert_eq!(opened_with(&mem).info.rank, None, "бит 7 снят");
+}
+
+/// Ранг занимает строку между рейтингом и оборудованием; отступ EQUIPMENT не меняется.
+#[test]
+fn rank_row_sits_between_rating_and_equipment() {
+    let mut mem = fake_mem();
+    mem[0xD062] = 0x87;
+    mem[0xD08F] = 0x82;
+    mem[0xD085] = 0xFF;
+    let status = opened_with(&mem);
+    let font = vec![0xFFu8; 0x300];
+    let mut f = Frame::new(1024, 768);
+    status.draw(&mut f, &font, &[]);
+
+    let l = draw::layout(1024, 768);
+    let x = l.margin + l.frame + 8 * l.text as i32;
+    let row_h = l.line + l.line / 2;
+    let rank_y = l.first_row_y + 6 * row_h;
+    let vx = x + "Rank".len() as i32 * 8 * l.text as i32;
+    let width = f.width as usize;
+    let px = |x: i32, y: i32| f.pixels()[y as usize * width + x as usize];
+    assert_eq!(px(vx, rank_y), crate::cockpit::FRAME_COLOR, "строка Rank");
+    assert_eq!(px(x, rank_y + row_h), 0xFF00_0000, "пустая строка");
+    assert_eq!(
+        px(x, rank_y + 2 * row_h),
+        crate::cockpit::FRAME_COLOR,
+        "заголовок EQUIPMENT:"
+    );
+    assert_eq!(
+        px(x + 5 * 8 * l.text as i32, rank_y + 3 * row_h),
+        crate::cockpit::FRAME_COLOR,
+        "предмет списка с прежним отступом"
+    );
 }
 
 /// Повреждённый блок командира не должен ломать экран: имя обрезается по
@@ -238,11 +412,16 @@ fn frame_matches_cockpit_geometry() {
         assert_eq!(l.margin, main.y, "{w}x{h}: верхняя рамка кокпита");
         assert_eq!(main.w, w as i32 - 2 * l.margin, "{w}x{h}: ширина рамки");
         // Шесть полей, две строки миссий, пустая строка, заголовок и 12 строк
-        // оборудования не заходят за нижнюю рамку.
+        // оборудования не заходят за нижнюю рамку. Cobra Mk IV добавляет ещё
+        // одну строку типа корабля.
         let row_h = l.line + l.line / 2;
         assert!(
             l.first_row_y + 21 * row_h + l.line < h as i32 - l.margin - l.frame,
             "{w}x{h}: содержимое выходит за рамку"
+        );
+        assert!(
+            l.first_row_y + 22 * row_h + l.line < h as i32 - l.margin - l.frame,
+            "{w}x{h}: Cobra Mk IV не помещается в рамку"
         );
     }
 }

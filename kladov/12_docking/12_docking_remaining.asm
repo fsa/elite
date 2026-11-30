@@ -43,6 +43,9 @@ BeginDocking:
 		ld	(TimeWorkECM), a
 		inc	a
 		ld	(BlockControl),	a
+; Найдено: бит 7 PilotECMSystem — признак работающего ECM. При стыковке
+; original снимает его, поэтому одна ECM хранится как 7F, а не FF.
+; Cmd_L_PilotInfo перед счётчиком делает set 7, и 7F снова даёт '1'.
 		ld	hl, PilotECMSystem
 		res	7, (hl)
 		call	ClearScrBuffer

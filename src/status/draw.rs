@@ -79,6 +79,11 @@ pub(super) fn draw(
         let vx = x + label.len() as i32 * 8 * ts as i32;
         f.draw_text(font, vx, y, &format!(": {value}"), VALUE, ts);
     };
+    // Тип корабля — только у Cobra Mk IV: у Mk III страница остаётся прежней.
+    if info.cobra_mk4 {
+        row(f, y, "Ship Type", "Cobra Mk IV");
+        y += row_h;
+    }
     row(f, y, "Present System", &info.system);
     y += row_h;
     row(f, y, "Hyperspace System", &info.target);
@@ -90,6 +95,12 @@ pub(super) fn draw(
     row(f, y, "Legal Status", status.legal_text());
     y += row_h;
     row(f, y, "Rating", status.rating_text());
+    // Ранг войны печатается original сразу после рейтинга (sub_D755), но только
+    // когда война была и достигнута хотя бы первая стадия.
+    if let Some(rank) = &info.rank {
+        y += row_h;
+        row(f, y, "Rank", rank);
+    }
 
     // Блок оборудования отделён одной пустой строкой от основной информации,
     // как в `Cmd_L_PilotInfo`: сообщения миссий больше не сдвигают его вниз.

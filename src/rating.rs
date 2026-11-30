@@ -12,7 +12,10 @@
 //!
 //! Таблицы порогов из оригинала: `byte_F0AE = 08 10 20 40 80 FF`,
 //! `byte_F0B4 = 02 0A 19 FF`. Индексы названий — сообщения `0x87..0x8F`
-//! таблицы `word_F11A`.
+//! таблицы `word_F11A`. Последнее — это заголовок заставки: original
+//! экономит байты и использует уже нарисованный на титре текст как звание
+//! `Elite`. Нативный код копирует эту строку дословно, а не читает её из
+//! экрана или эмулятора.
 
 /// Очки боя из `PilotRating0..1` (`u16`, little-endian).
 ///
@@ -39,7 +42,8 @@ pub fn source_value(bytes: &[u8]) -> u8 {
 
 /// Индекс названия рейтинга, который печатает `Cmd_L_PilotInfo`.
 ///
-/// `0` — `Harmless`, `1` — `Mostly Harmless`, …, `8` — `Elite`.
+/// `0` — `Harmless`, `1` — `Mostly Harmless`, …, `8` — сообщение `0x8F`,
+/// совпадающее с заголовком заставки.
 pub fn tier(bytes: &[u8]) -> u8 {
     const R1_THRESHOLDS: [u8; 6] = [8, 16, 32, 64, 128, 255];
     const R2_THRESHOLDS: [u8; 4] = [2, 10, 25, 255];
@@ -63,6 +67,11 @@ pub fn label(bytes: &[u8]) -> String {
     format!("{} {}", source_value(bytes), name(tier(bytes)))
 }
 
+/// Сообщение `0x8F` первой таблицы — тот же текст, что заголовок заставки.
+/// Скопирован оттуда дословно: original использует его для звания Elite,
+/// чтобы не хранить отдельную надпись.
+const ELITE_TITLE: &str = "---- E L I T E ----";
+
 /// Название рейтинга по индексу из [`tier`].
 pub fn name(tier: u8) -> &'static str {
     match tier {
@@ -74,7 +83,7 @@ pub fn name(tier: u8) -> &'static str {
         5 => "Competent",
         6 => "Dangerous",
         7 => "Deadly",
-        _ => "Elite",
+        _ => ELITE_TITLE,
     }
 }
 
@@ -147,12 +156,21 @@ mod tests {
             (9, "Dangerous"),
             (10, "Deadly"),
             (24, "Deadly"),
-            (25, "Elite"),
-            (0xFF, "Elite"),
+            (25, ELITE_TITLE),
+            (0xFF, ELITE_TITLE),
         ] {
             assert_eq!(text(0, 0, r2), expected, "R2={r2}");
             assert_eq!(text(0, 0xFF, r2), expected, "R1 не влияет: R2={r2}");
         }
+    }
+
+    /// Для верхнего звания original использует уже нарисованный на заставке
+    /// текст: сообщение `0x8F` первой таблицы — `---- E L I T E ----`.
+    #[test]
+    fn elite_rating_reuses_splash_title() {
+        assert_eq!(ELITE_TITLE, "---- E L I T E ----");
+        assert_eq!(name(8), ELITE_TITLE);
+        assert_eq!(label(&[0, 0, 25]), "25 ---- E L I T E ----");
     }
 
     /// Несколько перелётов дают очки в младших байтах; звание при этом

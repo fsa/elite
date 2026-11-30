@@ -9,8 +9,14 @@
 //! имя командира, текущая и целевая системы гиперпрыжка, деньги, топливо,
 //! правовой статус (`PilotLegalStatus`: `0` — чист, `< 0x32` — нарушитель,
 //! дальше — беглец), боевой рейтинг (индекс названия из `PilotRating1` или
-//! `PilotRating2`, как в `Cmd_L_PilotInfo`; см. [`crate::rating`]) и
-//! установленное оборудование — в том же порядке, что печатает оригинал.
+//! `PilotRating2`, как в `Cmd_L_PilotInfo`; см. [`crate::rating`]), ранг войны
+//! по правилу `sub_D755` и установленное оборудование — в том же порядке,
+//! что печатает оригинал.
+//! Для Cobra Mk IV (`byte_D08E`) сверху добавляется строка типа корабля, а
+//! перед каждым установленным флагом оборудования печатается его количество,
+//! как в `Cmd_L_PilotInfo`: original нормализует ячейку через `set 7`, поэтому
+//! `0x7F` (ECM после стыковки) и `0xFF` дают одну единицу, а `0xFE/0xFD/0xFC` —
+//! две/три/четыре. Для Mk III вывод не меняется.
 //! Сообщения миссий публикуются под оборудованием: так основная информация не
 //! сдвигается, а все сообщения собираются в одном месте. Подробные флаги
 //! перенесены в редактор отгрузок.
@@ -33,7 +39,9 @@ const OFF_CASH1: usize = 20;
 /// `PilotFrontLaser` и далее: FRONT, REAR, LEFT, RIGHT.
 const OFF_LASERS: usize = 41;
 const OFF_FUEL: usize = 46;
-/// `PilotECMSystem`.
+/// `PilotECMSystem`: `0x7F` — одна неактивная ECM (бит 7 снят при стыковке),
+/// `0xFF` — одна активная (`ECM_On` ставит бит 7). Оба кода означают одно
+/// устройство, потому что `Cmd_L_PilotInfo` перед печатью делает `set 7`.
 const OFF_ECM: usize = 49;
 /// `PilotAlienComputer` (бит 0 — компьютер установлен).
 const OFF_ALIEN: usize = 50;
@@ -47,6 +55,15 @@ const OFF_ENERGY_UNIT: usize = 55;
 const OFF_DOCKING_COMPUTER: usize = 56;
 /// `PilotGalacticHyper`.
 const OFF_GALACTIC: usize = 57;
+/// `PilotRating2` (смещение `0x0E`): бит 7 — война была/идёт, бит 6 — война
+/// закончена, биты 3..1 — ранг в `sub_D755`.
+const OFF_RATING2: usize = 14;
+/// `byte_D08E` (смещение 58 в блоке командира): `<>0` — Cobra Mk IV.
+/// Original ставит туда `0xFD` при покупке (`sub_5FA1`) и проверяет только
+/// ненулевое значение, когда печатает счётчики оборудования.
+const OFF_COBRA: usize = 58;
+/// `PilotTargonWar` (смещение `0x3B`): `<>0` — война идёт или уже закончилась.
+const OFF_WAR: usize = 59;
 /// `PilotExtWeapon`: бит 6 — устройство невидимости, бит 7 — Jammer 3-й миссии.
 const OFF_EXT_WEAPON: usize = 0x5C;
 const EXT_CLOAKING_DEVICE: u8 = 0x40;
@@ -153,6 +170,11 @@ struct Info {
     /// Индекс названия боевого рейтинга, выбранный по правилам
     /// `Cmd_L_PilotInfo` (см. [`crate::rating`]).
     rating: u8,
+    /// Ранг войны, который `sub_D755` печатает после рейтинга (`None` — ранг
+    /// не показывается). Уже включает `(IN RESERVE)`, если original его добавил.
+    rank: Option<String>,
+    /// `<>0` в `byte_D08E`: у игрока Cobra Mk IV.
+    cobra_mk4: bool,
     /// Установленное оборудование в порядке оригинала.
     equipment: Vec<String>,
 }
@@ -187,6 +209,7 @@ impl Status {
                 .map(|planet| title_case(&galaxy::name(planet.state, digraphs)))
                 .unwrap_or_default()
         };
+        let cobra = mem[p + OFF_COBRA] != 0;
         self.info = Info {
             name: read_name(&mem[p..p + NAME_LEN]),
             system: at(gl.sys_x, gl.sys_y),
@@ -197,7 +220,9 @@ impl Status {
             fuel: mem[p + OFF_FUEL],
             legal: mem[p + OFF_LEGAL],
             rating: rating::commander_tier(&mem[p..]),
-            equipment: read_equipment(&mem[p..]),
+            rank: read_rank(mem[p + OFF_RATING2], mem[p + OFF_WAR]),
+            cobra_mk4: cobra,
+            equipment: read_equipment(&mem[p..], cobra),
         };
         self.active = true;
     }
@@ -238,6 +263,33 @@ impl Status {
     }
 }
 
+/// Ранг войны из `sub_D755`: original печатает его после рейтинга, только если
+/// `PilotTargonWar <> 0`, взведён бит 7 `PilotRating2` и ненулевые биты 3..1.
+/// Индекс `(PilotRating2 >> 1) & 7` выбирает сообщения `0xA0..0xA6` второй
+/// таблицы (`0xA5` — `In Reserve`, `0xA6` — `By`); бит 6 дополнительно печатает
+/// `0xA5`. Нативный экран сохраняет этот порядок и пишет названия в том же
+/// регистре, что и остальные значения страницы.
+fn read_rank(rating2: u8, war: u8) -> Option<String> {
+    if war == 0 || rating2 & 0x80 == 0 || rating2 & 0x0E == 0 {
+        return None;
+    }
+    let name = match (rating2 >> 1) & 7 {
+        1 => "Lieutenant",
+        2 => "Captain",
+        3 => "Major",
+        4 => "Colonel",
+        5 => "General",
+        6 => "In Reserve",
+        7 => "By",
+        _ => unreachable!(),
+    };
+    let mut text = name.to_string();
+    if rating2 & 0x40 != 0 {
+        text.push_str(" (In Reserve)");
+    }
+    Some(text)
+}
+
 impl Default for Status {
     fn default() -> Self {
         Status::new()
@@ -247,18 +299,24 @@ impl Default for Status {
 /// Список установленного оборудования в порядке `Cmd_L_PilotInfo`:
 /// шесть флагов, четыре лазера, компьютер и устройство невидимости.
 /// Jammer заменяет название ECM, а не добавляет отдельную строку.
-fn read_equipment(block: &[u8]) -> Vec<String> {
+/// У Cobra Mk IV перед флагами original печатает количество (`PrintMessage1_A_Space`),
+/// поэтому каждая такая строка начинается с числа. Лазеры, компьютер и cloak
+/// остаются без счётчика: original печатает их отдельными токенами.
+fn read_equipment(block: &[u8], cobra: bool) -> Vec<String> {
     let mut list = Vec::new();
     for &(off, name) in &EQUIPMENT_FLAGS {
-        if block[off] != 0 {
-            // `Cmd_L_PilotInfo` печатает вместо `E.C.M.System` токен `0xCF`
-            // (`E.C.M.System Jammer`), когда взведён бит 7 `PilotExtWeapon`.
-            if off == OFF_ECM && block[OFF_EXT_WEAPON] & EXT_ECM_JAMMER != 0 {
-                list.push("E.C.M.System Jammer".to_string());
-            } else {
-                list.push(name.to_string());
-            }
+        let flag = block[off];
+        if flag == 0 {
+            continue;
         }
+        // `Cmd_L_PilotInfo` печатает вместо `E.C.M.System` токен `0xCF`
+        // (`E.C.M.System Jammer`), когда взведён бит 7 `PilotExtWeapon`.
+        let name = if off == OFF_ECM && block[OFF_EXT_WEAPON] & EXT_ECM_JAMMER != 0 {
+            "E.C.M.System Jammer"
+        } else {
+            name
+        };
+        list.push(equipment_line(name, flag, cobra));
     }
     for (i, &mount) in MOUNTS.iter().enumerate() {
         match block[OFF_LASERS + i] {
@@ -276,6 +334,36 @@ fn read_equipment(block: &[u8]) -> Vec<String> {
         list.push("Cloaking Device".to_string());
     }
     list
+}
+
+/// Строка оборудования с количеством для Cobra Mk IV.
+fn equipment_line(name: &str, flag: u8, cobra: bool) -> String {
+    if cobra {
+        format!("{} {}", equipment_count(flag), name)
+    } else {
+        name.to_string()
+    }
+}
+
+/// Число устройств в ячейке оборудования.
+///
+/// `Cmd_L_PilotInfo` перед печатью делает `set 7,b`, а затем `ld a,30h / sub b`:
+/// для корректных ячеек получается ASCII-цифра. Так `0x7F` (неактивная ECM) и
+/// `0xFF` (активная) дают `1`, `0xFE/0xFD/0xFC` — `2/3/4`. Положительные значения
+/// из кастомных сейвов читаем как число (`0x04` — четыре). Код со старшим битом
+/// вне диапазона цифр (`0xF4`) означает двенадцать по той же формуле.
+fn equipment_count(flag: u8) -> u8 {
+    let encoded = flag | 0x80;
+    let original = 0x30u8.wrapping_sub(encoded);
+    if original.is_ascii_digit() {
+        original - b'0'
+    } else if flag & 0x80 != 0 {
+        // Код со старшим битом, но больше девяти устройств: original вывел бы
+        // токен вместо цифры, а нативный экран показывает закодированное число.
+        0u8.wrapping_sub(encoded)
+    } else {
+        flag.max(1)
+    }
 }
 
 /// Имя командира: строка до `NUL`, без хвостовых пробелов; непечатаемые

@@ -533,6 +533,12 @@ loc_EA6C:				; CODE XREF: RAM:EA62j
 ; START	OF FUNCTION CHUNK FOR sub_6FFB
 
 loc_EA75:				; CODE XREF: sub_6FFB+7A63j
+; Найдено: флаги оборудования хранят счётчик со сдвинутой базой. Из нуля после
+; `or 80h` и `dec (hl)` получается FF — один экземпляр; каждая следующая
+; покупка уменьшает байт (FE=2, FD=3, FC=4). У ECM бит 7 — признак работы:
+; BeginDocking снимает его (FF -> 7F), ECM_On ставит обратно (7F -> FF).
+; Cmd_L_PilotInfo в ветке Cobra Mk IV превращает байт в цифру как 30h-(flag|80h),
+; поэтому 7F и FF дают '1'.
 		call	sub_EB38
 		dec	(hl)
 
