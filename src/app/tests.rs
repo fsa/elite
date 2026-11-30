@@ -501,7 +501,7 @@ use crate::world::{
 
     /// F6 открывает нативную карту галактики на станции. Пока карта открыта,
     /// ввод уходит карте, а эмулятор заморожен. Повторный F6 и Esc карту не
-    /// закрывают. F5 переключает на другой нативный экран, F1 возвращает
+    /// закрывают. F4 переключает на другой нативный экран, F1 возвращает
     /// управление эмулятору для вылета.
     #[test]
     fn f6_opens_and_closes_galaxy_map() {
@@ -556,10 +556,10 @@ use crate::world::{
         app.key_event(KeyCode::Escape, true, false);
         assert!(!app.menu, "повторный Esc не закрыл меню");
 
-        // Переход на другой нативный экран (F5) закрывает карту.
-        app.key_event(KeyCode::F5, true, false);
-        assert!(!app.hdmap.active, "F5 не переключил экран");
-        assert!(app.shop.active, "F5 не открыл закупку");
+        // Переход на другой нативный экран (F4) закрывает карту.
+        app.key_event(KeyCode::F4, true, false);
+        assert!(!app.hdmap.active, "F4 не переключил экран");
+        assert!(app.shop.active, "F4 не открыл закупку");
         assert!(app.station_native, "закупка не оставила нативный режим");
         // Вылет сразу закрывает закупку и открывает нативный вид F1.
         app.key_event(KeyCode::F1, true, false);
@@ -727,20 +727,19 @@ use crate::world::{
         }
     }
 
-    /// F5 — нативный экран закупки оборудования на станции. Экран открывается
+    /// F4 — нативный экран закупки оборудования на станции. Экран открывается
     /// сразу и не отправляет эмулятору ни `4`, ни `L`: все данные и покупки
-    /// уже нативные. Выход по F5 и Esc запрещён; закрыть можно Fn-клавишей или
-    /// клавишей возврата управления эмулятору.
+    /// уже нативные. Выход по F4 и Esc запрещён; F5 теперь открывает инвентарь.
     #[test]
-    fn f5_opens_equip_shop_without_f5_or_esc_exit() {
+    fn f4_opens_equip_shop_without_f4_or_esc_exit() {
         let opts = test_options();
         let mut app = App::new(boot(), &opts);
         assert!(!app.shop.active);
-        app.key_event(KeyCode::F5, true, false);
-        assert!(app.shop.active, "F5 не открыл закупку сразу");
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.shop.active, "F4 не открыл закупку сразу");
         assert!(app.station_native, "закупка не забрала управление");
-        assert!(!app.pending_shop, "F5 оставил отложенную закупку");
-        assert_eq!(app.pending_key, None, "F5 отправил клавишу в эмулятор");
+        assert!(!app.pending_shop, "F4 оставил отложенную закупку");
+        assert_eq!(app.pending_key, None, "F4 отправил клавишу в эмулятор");
         assert!(!app.hdmap.active, "карта галактики не должна открыться");
         // Экран снял данные живого командира.
         let p = equip::KLADOV_SHOP.pilot as usize;
@@ -760,12 +759,58 @@ use crate::world::{
         assert!(app.shop.active, "Esc не должен закрывать экран закупки");
         app.key_event(KeyCode::Escape, true, false);
         assert!(!app.menu, "повторный Esc не закрыл меню");
-        app.key_event(KeyCode::F5, true, false);
-        assert!(app.shop.active, "F5 не должен закрывать экран закупки");
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.shop.active, "F4 не должен закрывать экран закупки");
 
         // Закрыть можно Fn-клавишей (F1 — вылет/вид).
         app.key_event(KeyCode::F1, true, false);
         assert!(!app.shop.active, "F1 не закрыл экран закупки");
+    }
+
+    /// F5 — вторая клавиша инвентаря. На станции она работает даже поверх
+    /// открытой закупки; повторное нажатие не закрывает экран, а цифра `4`
+    /// возвращает к закупке.
+    #[test]
+    fn f5_opens_inventory_on_station_and_digit4_returns_to_shop() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.intro_seen = false;
+        app.machine.mem[flight::Z80_IND_DANGER] = 0;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0x0B;
+
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.shop.active);
+        app.key_event(KeyCode::F5, true, false);
+        assert!(app.inventory.is_active(), "F5 не открыл инвентарь");
+        assert!(!app.shop.active, "F5 не закрыл закупку");
+        assert_eq!(app.pending_key, None, "F5 отправил клавишу в эмулятор");
+        app.key_event(KeyCode::F5, true, false);
+        assert!(app.inventory.is_active(), "повторный F5 закрыл инвентарь");
+        app.key_event(KeyCode::Digit4, true, false);
+        assert!(app.shop.active, "цифра 4 не открыла закупку из инвентаря");
+        assert!(!app.inventory.is_active());
+    }
+
+    /// В полёте F4 остаётся видом вправо, а F5 открывает инвентарь поверх
+    /// нативного кокпита, не отправляя клавишу в Z80.
+    #[test]
+    fn f5_opens_inventory_over_native_flight() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
+        app.machine.mem[flight::Z80_IND_DANGER] = 1;
+        app.machine.mem[flight::Z80_JUMP_DOCKING] = 0;
+        app.machine.mem[flight::Z80_FLG_JUMP_DOCKING] = 0;
+
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.flight.active, "F4 не открыл вид");
+        assert_eq!(app.flight.view_dir, flight::ViewDir::Right);
+        assert!(!app.shop.active, "F4 открыл закупку в полёте");
+
+        app.key_event(KeyCode::F5, true, false);
+        assert!(app.inventory.is_active(), "F5 не открыл инвентарь в полёте");
+        assert!(!app.flight.active, "инвентарь оставил вид поверх себя");
+        assert_eq!(app.pending_key, None, "F5 отправил клавишу в эмулятор");
     }
 
     /// F7 — нативная альтернатива экрану информации о планете (`P`). На
@@ -962,10 +1007,16 @@ use crate::world::{
         let pilot = crate::status::KLADOV_STATUS.pilot as usize;
         let cash = commander_cash_tenths(&app.machine.mem, pilot);
         let fuel = app.machine.mem[pilot + 46];
+        app.machine.mem[pilot + 23] = 3;
+        app.machine.mem[pilot + 48] = 1;
+        app.machine.mem[pilot + 92] = 0x20;
         app.key_event(KeyCode::Enter, true, false);
         assert!(app.inventory.is_active(), "Enter не открыл инвентарь");
         assert_eq!(app.inventory.cash_tenths(), cash, "деньги не из памяти игры");
         assert_eq!(app.inventory.fuel(), fuel, "топливо не из памяти игры");
+        assert!(app.inventory.large_cargo(), "флаг грузового отсека не из памяти");
+        assert!(app.inventory.passengers(), "флаг пассажиров не из памяти");
+        assert_eq!(app.inventory.cargo()[0], 3, "груз не из памяти игры");
         app.sync_state();
         assert_eq!(app.game_state().screen, Screen::Inventory);
         assert_eq!(app.pending_key, None, "Enter ушёл в замороженный эмулятор");
@@ -1017,48 +1068,42 @@ use crate::world::{
         assert!(app.hdmap.active, "F6 не открыл карту");
     }
 
-    /// На экране эмулятора инвентарь открывается по тому же правилу, что и
-    /// другие оригинальные экраны: первое нажатие уходит в игру, повторное
-    /// поднимает нативный экран. Следующие нажатия Enter надстройку не снимают.
+    /// На экране эмулятора Enter остаётся игровой клавишей: повторное
+    /// нажатие не поднимает нативный инвентарь. Его открывает `F5`, а кнопка
+    /// `` ` `` уходит в эмулятор и возвращает именно инвентарь обратно.
     #[test]
-    fn enter_repeats_inventory_handoff_from_emulator() {
+    fn emulator_enter_goes_to_game_and_backquote_restores_inventory() {
         let opts = test_options();
         let mut app = App::new(boot(), &opts);
         app.machine.intro_seen = false;
         app.machine.mem[flight::Z80_IND_DANGER] = 0;
-        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_INVENTORY;
         app.sync_state();
         app.handoff_to_emulator();
         assert!(app.station_emulator, "подготовка: эмулятор не включён");
         let (row, bit) = matrix_pos(KeyCode::Enter).expect("Enter в матрице");
 
         app.key_event(KeyCode::Enter, true, false);
-        assert!(!app.inventory.is_active(), "Enter сразу открыл нативный экран");
+        assert!(!app.inventory.is_active(), "Enter открыл нативный экран");
         app.apply_input();
         assert_eq!(app.machine.keyboard[row] & (1 << bit), 0, "Enter не дошёл до Z80");
         app.key_event(KeyCode::Enter, false, false);
 
-        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_INVENTORY;
-        app.sync_state();
         app.key_event(KeyCode::Enter, true, false);
-        assert!(app.inventory.is_active(), "повторный Enter не открыл инвентарь");
-        assert!(app.pending_station_native.is_some(), "станция не замораживается");
+        assert!(!app.inventory.is_active(), "повторный Enter всё же открыл инвентарь");
         app.apply_input();
-        assert_ne!(
-            app.machine.keyboard[row] & (1 << bit),
-            0,
-            "Enter ушёл в игру при открытии нативного экрана"
-        );
+        assert_eq!(app.machine.keyboard[row] & (1 << bit), 0, "Enter не ушёл в игру");
         app.key_event(KeyCode::Enter, false, false);
 
-        app.key_event(KeyCode::Enter, true, false);
-        assert!(app.inventory.is_active(), "Enter снял нативный экран");
-        app.apply_input();
-        assert_ne!(
-            app.machine.keyboard[row] & (1 << bit),
-            0,
-            "Enter ушёл в игру поверх нативного экрана"
-        );
+        app.key_event(KeyCode::F5, true, false);
+        assert!(app.inventory.is_active(), "F5 не открыл инвентарь из эмулятора");
+
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.inventory.is_active(), "` не скрыл инвентарь");
+        assert!(app.station_emulator, "` не передал управление эмулятору");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.inventory.is_active(), "` не вернул инвентарь");
+        assert!(!app.station_emulator, "` не вернул нативный режим");
     }
 
     /// F1 включает нативный экран полёта и одновременно отдаёт игре клавишу 1.
@@ -1145,11 +1190,11 @@ use crate::world::{
         );
     }
 
-    /// В режиме эмулятора полёта буквенные клавиши уходят в игру. Нативный
-    /// экран открывает только повторное нажатие, когда оригинал уже показывает
-    /// этот экран; Fn-клавиши продолжают работать сразу.
+    /// На экране эмулятора полёта оригинальные клавиши всегда уходят в игру,
+    /// даже когда Z80 уже показывает соответствующий экран. Нативный экран
+    /// открывают F-клавиши, а кнопка ` возвращает последний выбор.
     #[test]
-    fn flight_emulator_letters_go_to_game_until_repeated() {
+    fn flight_emulator_letters_go_to_game_and_fn_keys_return() {
         let opts = test_options();
         let mut app = App::new(boot(), &opts);
         app.machine.intro_seen = false;
@@ -1167,9 +1212,8 @@ use crate::world::{
         app.sync_state();
         let (row, bit) = matrix_pos(KeyCode::KeyL).expect("L в матрице");
 
-        // Первое нажатие уходит в игру и не открывает нативный экран.
         app.key_event(KeyCode::KeyL, true, false);
-        assert!(!app.status.active, "L сразу открыл нативный экран");
+        assert!(!app.status.active, "L открыл нативный экран из эмулятора");
         app.apply_input();
         assert_eq!(
             app.machine.keyboard[row] & (1 << bit),
@@ -1178,39 +1222,35 @@ use crate::world::{
         );
         app.key_event(KeyCode::KeyL, false, false);
 
-        // Оригинал сам перешёл на экран капитана; повторное L берём себе.
+        // После перехода Z80 на экран капитана повторное L всё равно игровое.
         app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_PILOT_INFO;
         app.sync_state();
         app.key_event(KeyCode::KeyL, true, false);
-        assert!(app.status.active, "повторный L не открыл нативный экран");
-        app.apply_input();
-        assert_ne!(
-            app.machine.keyboard[row] & (1 << bit),
-            0,
-            "L ушёл в игру при открытии нативного экрана"
-        );
-        app.key_event(KeyCode::KeyL, false, false);
-
-        // Следующее нажатие снимает надстройку и снова отдаётся игре.
-        app.key_event(KeyCode::KeyL, true, false);
-        assert!(!app.status.active, "L не закрыл нативный экран");
+        assert!(!app.status.active, "повторный L открыл нативный экран");
         app.apply_input();
         assert_eq!(
             app.machine.keyboard[row] & (1 << bit),
             0,
-            "L не ушёл в игру после закрытия нативного экрана"
+            "повторный L не дошёл до эмулятора"
         );
         app.key_event(KeyCode::KeyL, false, false);
 
-        // Fn-клавиша открывает натив сразу, без ожидания повторного нажатия.
+        // F9 открывает натив сразу, а ` из эмулятора возвращает экран капитана.
         app.key_event(KeyCode::F9, true, false);
         assert!(app.status.active, "F9 не открыл нативный экран из эмулятора");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.status.active, "` не скрыл нативный экран");
+        assert!(app.flight_emulator, "` не включил экран эмулятора");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.status.active, "` не вернул экран капитана");
+        assert!(!app.flight_emulator, "` не вернул нативный режим");
     }
 
-    /// На станции в режиме эмулятора оригинальные клавиши ведут себя так же:
-    /// сначала уходят в игру, а нативный экран открывает повторное нажатие.
+    /// На станции в режиме эмулятора оригинальные клавиши тоже идут в игру:
+    /// даже на экране капитана повторное `L` не забирает управление. ` по
+    /// возврату открывает заранее выбранный нативный экран.
     #[test]
-    fn station_emulator_letters_open_native_on_repeat() {
+    fn station_emulator_letters_go_to_game_and_backquote_restores_screen() {
         let opts = test_options();
         let mut app = App::new(boot(), &opts);
         app.machine.intro_seen = false;
@@ -1222,7 +1262,7 @@ use crate::world::{
         app.sync_state();
 
         app.key_event(KeyCode::KeyL, true, false);
-        assert!(!app.status.active, "L сразу открыл нативный экран");
+        assert!(!app.status.active, "L открыл нативный экран");
         app.apply_input();
         let (row, bit) = matrix_pos(KeyCode::KeyL).expect("L в матрице");
         assert_eq!(
@@ -1235,11 +1275,95 @@ use crate::world::{
         app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_PILOT_INFO;
         app.sync_state();
         app.key_event(KeyCode::KeyL, true, false);
-        assert!(app.status.active, "повторный L не открыл нативный экран");
-        assert!(
-            app.pending_station_native.is_some(),
-            "вход в нативный режим станции не отложен до кадра"
+        assert!(!app.status.active, "повторный L открыл нативный экран");
+        app.apply_input();
+        assert_eq!(
+            app.machine.keyboard[row] & (1 << bit),
+            0,
+            "повторный L не дошёл до эмулятора"
         );
+        app.key_event(KeyCode::KeyL, false, false);
+
+        // F9 возвращает управление нативному экрану сразу.
+        app.key_event(KeyCode::F9, true, false);
+        assert!(app.status.active, "F9 не открыл экран капитана");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.status.active, "` не скрыл экран капитана");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.status.active, "` не вернул экран капитана");
+        assert!(app.pending_station_native.is_none());
+    }
+
+    /// Кнопка ` возвращает из эмулятора именно тот нативный экран, который
+    /// был выбран перед уходом: масштаб карты, закупку и направление вида.
+    #[test]
+    fn backquote_restores_last_native_screen() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.intro_seen = false;
+        app.machine.mem[flight::Z80_IND_DANGER] = 0;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0x0B;
+        app.sync_state();
+
+        app.key_event(KeyCode::KeyO, true, false);
+        assert!(app.hdmap.active, "O не открыл карту");
+        assert_eq!(app.hdmap.mode(), hdmap::MapMode::Local);
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.hdmap.active && app.station_emulator);
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.hdmap.active, "` не вернул карту");
+        assert_eq!(app.hdmap.mode(), hdmap::MapMode::Local, "` сбросил масштаб карты");
+        assert!(app.station_native, "` не вернул управление нативному экрану");
+
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.shop.active, "F4 не открыл закупку");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.shop.active && app.station_emulator);
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.shop.active, "` не вернул закупку");
+
+        app.shop.close();
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
+        app.machine.mem[flight::Z80_IND_DANGER] = 1;
+        app.machine.mem[flight::Z80_JUMP_DOCKING] = 0;
+        app.machine.mem[flight::Z80_FLG_JUMP_DOCKING] = 0;
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.flight.active, "F4 не открыл вид полёта");
+        assert_eq!(app.flight.view_dir, flight::ViewDir::Right);
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(!app.flight.active && app.flight_emulator);
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.flight.active, "` не вернул вид полёта");
+        assert_eq!(app.flight.view_dir, flight::ViewDir::Right, "` сбросил вид");
+    }
+
+    /// F10 не имеет значения в матрице ZX, но входит в Allowed F1–F10 и
+    /// возвращает из эмулятора в ранее выбранный нативный экран. В нативном
+    /// режиме она остаётся пустой.
+    #[test]
+    fn f10_returns_from_emulator_to_last_native_screen() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.intro_seen = false;
+        app.machine.mem[flight::Z80_IND_DANGER] = 0;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
+        app.sync_state();
+
+        app.key_event(KeyCode::KeyP, true, false);
+        assert!(app.sysinfo.active, "P не открыл данные о планете");
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.station_emulator, "подготовка: эмулятор не включён");
+        app.key_event(KeyCode::F10, true, false);
+        assert!(app.sysinfo.active, "F10 не вернул данные о планете");
+        assert!(!app.station_emulator, "F10 не вернул нативный режим");
+
+        app.key_event(KeyCode::Backquote, true, false);
+        assert!(app.station_emulator, "подготовка: эмулятор не включён");
+        app.key_event(KeyCode::F10, true, false);
+        assert!(app.sysinfo.active, "повторный F10 не вернул экран");
+        app.key_event(KeyCode::F10, true, false);
+        assert!(app.sysinfo.active, "F10 в нативном режиме закрыл экран");
+        assert_eq!(app.pending_key, None, "F10 ушёл в игру");
     }
 
     /// Кнопки управления кораблём уходят в эмулятор из нативного вида полёта
@@ -1377,9 +1501,9 @@ use crate::world::{
         );
     }
 
-    /// На станции F1 отдаёт эмулятору вылет (клавиша 1), а F5 открывает
-    /// нативную закупку сразу, без передачи клавиш Z80. F2-F4 остаются
-    /// пустыми: их цифры не уходят в эмулятор.
+    /// На станции F1 отдаёт эмулятору вылет (клавиша 1), F4 открывает
+    /// нативную закупку, а F5 — инвентарь, без передачи клавиш Z80. F2/F3
+    /// остаются пустыми: их цифры не уходят в эмулятор.
     #[test]
     fn function_keys_send_original_number_keys() {
         let opts = test_options();
@@ -1401,24 +1525,24 @@ use crate::world::{
             "F1 не передал игре Digit1"
         );
 
-        // F5 — нативная закупка, без клавиши L в эмулятор.
+        // F4 — нативная закупка, без клавиши L в эмулятор.
         let mut app = App::new(boot(), &opts);
         app.machine.intro_seen = false;
         app.machine.mem[flight::Z80_IND_DANGER] = 0;
         app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0x0B;
-        app.key_event(KeyCode::F5, true, false);
-        assert!(app.shop.active, "F5 не открыл закупку");
-        assert!(app.station_native, "F5 не оставил станцию в нативном режиме");
+        app.key_event(KeyCode::F4, true, false);
+        assert!(app.shop.active, "F4 не открыл закупку");
+        assert!(app.station_native, "F4 не оставил станцию в нативном режиме");
         app.apply_input();
         let (row, bit) = matrix_pos(KeyCode::KeyL).expect("L в матрице");
         assert_ne!(
             app.machine.keyboard[row] & (1 << bit),
             0,
-            "F5 не должен передавать игре KeyL"
+            "F4 не должен передавать игре KeyL"
         );
-        assert_eq!(app.pending_key, None, "F5 оставил отложенную клавишу");
+        assert_eq!(app.pending_key, None, "F4 оставил отложенную клавишу");
 
-        for fkey in [KeyCode::F2, KeyCode::F3, KeyCode::F4] {
+        for fkey in [KeyCode::F2, KeyCode::F3] {
             let mut app = App::new(boot(), &opts);
             app.machine.intro_seen = false;
             app.machine.mem[flight::Z80_IND_DANGER] = 0;
@@ -1430,7 +1554,6 @@ use crate::world::{
             let digit = match fkey {
                 KeyCode::F2 => KeyCode::Digit2,
                 KeyCode::F3 => KeyCode::Digit3,
-                KeyCode::F4 => KeyCode::Digit4,
                 _ => unreachable!(),
             };
             let (row, bit) = matrix_pos(digit).expect("цифра в матрице");
@@ -1444,7 +1567,7 @@ use crate::world::{
     }
 
     /// На нативной станции F1 с открытой карты запускает вылет и отдаёт
-    /// эмулятору клавишу 1. F5 переключает на нативную закупку сразу. F2-F4
+    /// эмулятору клавишу 1. F4 переключает на нативную закупку сразу. F2/F3
     /// остаются пустыми.
     #[test]
     fn map_function_keys_forward_original_keys() {
@@ -1469,22 +1592,22 @@ use crate::world::{
             "F1 на карте не передал игре клавишу 1"
         );
 
-        // F5 закрывает карту и открывает нативную закупку без передачи L.
+        // F4 закрывает карту и открывает нативную закупку без передачи L.
         let mut app = App::new(boot(), &opts);
         app.machine.intro_seen = false;
         app.machine.mem[flight::Z80_IND_DANGER] = 0;
         app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0x0B;
         app.key_event(KeyCode::F6, true, false);
         assert!(app.hdmap.active);
-        app.key_event(KeyCode::F5, true, false);
-        assert!(!app.hdmap.active, "F5 не закрыл карту");
-        assert!(app.shop.active, "F5 не открыл закупку");
-        assert!(app.station_native, "F5 не оставил нативный режим");
-        assert_eq!(app.pending_key, None, "F5 передал клавишу эмулятору");
+        app.key_event(KeyCode::F4, true, false);
+        assert!(!app.hdmap.active, "F4 не закрыл карту");
+        assert!(app.shop.active, "F4 не открыл закупку");
+        assert!(app.station_native, "F4 не оставил нативный режим");
+        assert_eq!(app.pending_key, None, "F4 передал клавишу эмулятору");
 
-        // F2-F4 на станции не передают цифры; открытая карта при этом
+        // F2/F3 на станции не передают цифры; открытая карта при этом
         // остаётся — эти клавиши здесь просто не реализованы.
-        for fkey in [KeyCode::F2, KeyCode::F3, KeyCode::F4] {
+        for fkey in [KeyCode::F2, KeyCode::F3] {
             let mut app = App::new(boot(), &opts);
             app.machine.intro_seen = false;
             app.machine.mem[flight::Z80_IND_DANGER] = 0;
@@ -1498,7 +1621,6 @@ use crate::world::{
             let digit = match fkey {
                 KeyCode::F2 => KeyCode::Digit2,
                 KeyCode::F3 => KeyCode::Digit3,
-                KeyCode::F4 => KeyCode::Digit4,
                 _ => unreachable!(),
             };
             let (row, bit) = matrix_pos(digit).expect("цифра в матрице");
@@ -1577,8 +1699,9 @@ use crate::world::{
         assert_eq!(app.pending_key, None, "F6 отправил клавишу в игру");
     }
 
-    /// Карта, открытая из эмулятора, переключается на нативные экраны
-    /// оригинальными клавишами, не возвращая управление Z80.
+    /// Карта, открытая из эмулятора по `F6`, переключается на нативные экраны
+    /// оригинальными клавишами, не возвращая управление Z80. Оригинальная `I`
+    /// в эмуляторе остаётся игровой клавишей.
     #[test]
     fn map_from_emulator_switches_to_native_screens() {
         let opts = test_options();
@@ -1590,6 +1713,8 @@ use crate::world::{
         app.sync_state();
         app.handoff_to_emulator();
         app.key_event(KeyCode::KeyI, true, false);
+        assert!(!app.hdmap.active, "I открыла нативную карту из эмулятора");
+        app.key_event(KeyCode::F6, true, false);
         assert!(app.hdmap.active, "подготовка: карта не открылась");
         assert!(app.station_emulator, "подготовка: эмулятор не активен");
 

@@ -3,24 +3,126 @@ use crate::cockpit;
 use crate::display::Frame;
 use crate::font::ZX_FONT;
 
-/// Экран читает деньги из обеих половин `PilotCash` и топливо из `PilotFuel`.
+/// Экран читает original-поля из живой памяти: флаги, 17 ячеек груза,
+/// состояние минеральной жизни, а также топливо и деньги из блока командира.
 #[test]
-fn open_reads_fuel_and_cash_from_commander_block() {
+fn open_reads_original_inventory_fields() {
     let mut mem = vec![0u8; 0xE000];
     let pilot = 0xD054usize;
     // 1234.5 кредита = 12345 десятых: cash2 = 1, cash1 = 2345.
     mem[pilot + 18..pilot + 20].copy_from_slice(&1u16.to_le_bytes());
     mem[pilot + 20..pilot + 22].copy_from_slice(&2345u16.to_le_bytes());
     mem[pilot + OFF_FUEL] = 70;
+    mem[pilot + OFF_LARGE_CARGO] = 1;
+    mem[pilot + OFF_EXT_WEAPON] = PASSENGERS_BIT | 0x01;
+    mem[pilot + OFF_CARGO] = 2;
+    mem[pilot + OFF_CARGO + MINERALS] = 4;
+    mem[pilot + OFF_MINERAL_LIFE] = 1;
 
     let mut inv = Inventory::new();
     inv.open(&mem, pilot as u16);
     assert!(inv.is_active());
-    assert_eq!(inv.fuel, 70);
-    assert_eq!(inv.cash, 12_345);
+    assert_eq!(inv.fuel(), 70);
+    assert_eq!(inv.cash_tenths(), 12_345);
+    assert!(inv.large_cargo(), "флаг Large Cargo Bay не прочитан");
+    assert!(inv.passengers(), "бит 5 PilotExtWeapon не прочитан");
+    assert_eq!(inv.cargo()[0], 2);
+    assert_eq!(inv.cargo()[1], 0);
+    assert_eq!(inv.cargo()[MINERALS], 4);
 
     inv.close();
     assert!(!inv.is_active());
+}
+
+/// Original печатает Fuel, Cash, пустую строку, синюю Large Cargo Bay и
+/// затем груз; никаких System и имён системы на этом экране нет.
+#[test]
+fn rows_follow_original_and_skip_empty_cargo() {
+    let mut mem = vec![0u8; 0xE000];
+    let pilot = 0xD054usize;
+    mem[pilot + OFF_FUEL] = 70;
+    mem[pilot + 20..pilot + 22].copy_from_slice(&1000u16.to_le_bytes());
+    mem[pilot + OFF_LARGE_CARGO] = 1;
+    mem[pilot + OFF_CARGO] = 2;
+    mem[pilot + OFF_CARGO + MINERALS] = 4;
+    mem[pilot + OFF_MINERAL_LIFE] = 1;
+
+    let mut inv = Inventory::new();
+    inv.open(&mem, pilot as u16);
+    let rows = inv.rows();
+
+    assert_eq!(rows[0], Row::Pair("Fuel".to_string(), "7.0 Light Years".to_string()));
+    assert_eq!(rows[1], Row::Pair("Cash".to_string(), "100.0 Cr".to_string()));
+    assert_eq!(rows[2], Row::Blank);
+    assert!(rows.contains(&Row::Blue("Large Cargo Bay".to_string())));
+    assert!(rows.contains(&Row::Pair("Food".to_string(), "2".to_string())));
+    assert!(rows.contains(&Row::Pair(
+        "Mineral Life".to_string(),
+        "4".to_string()
+    )));
+    assert!(
+        !rows
+            .iter()
+            .any(|row| matches!(row, Row::Pair(name, _) if name == "Textiles")),
+        "пустая ячейка груза не должна печататься"
+    );
+    assert!(
+        !rows.iter().any(|row| matches!(row, Row::Plain(s) if s.contains("System") || s.contains("Market"))),
+        "System и Market Prices не должны печататься"
+    );
+    assert!(
+        !rows.iter().any(|row| matches!(row, Row::Plain(s) if s == "Passengers")),
+        "без пассажиров original печатает груз"
+    );
+}
+
+/// Без флагов original оставляет пустую строку после Cash и не печатает
+/// ни Large Cargo Bay, ни груз.
+#[test]
+fn rows_omit_optional_lines_without_flags() {
+    let mem = vec![0u8; 0xE000];
+    let mut inv = Inventory::new();
+    inv.open(&mem, 0xD054);
+    let rows = inv.rows();
+
+    assert_eq!(rows, vec![
+        Row::Pair("Fuel".to_string(), "0.0 Light Years".to_string()),
+        Row::Pair("Cash".to_string(), "0.0 Cr".to_string()),
+        Row::Blank,
+    ]);
+}
+
+/// `sub_7A27` выбирает `REFUGEES` или `DESCENT` по войне и рангу; список
+/// груза в этом случае не печатается.
+#[test]
+fn passenger_row_chooses_refugees_or_descent() {
+    let mut mem = vec![0u8; 0xE000];
+    let pilot = 0xD054usize;
+    mem[pilot + OFF_EXT_WEAPON] = PASSENGERS_BIT;
+    mem[pilot + OFF_CARGO] = 2;
+
+    let mut inv = Inventory::new();
+    inv.open(&mem, pilot as u16);
+    let rows = inv.rows();
+    assert!(rows.contains(&Row::Plain("Refugees".to_string())));
+    assert!(!rows.iter().any(|row| matches!(row, Row::Pair(name, _) if name == "Food")));
+
+    mem[pilot + OFF_TARGON_WAR] = 3;
+    mem[pilot + OFF_RATING2] = DESCENT_RATING;
+    inv.open(&mem, pilot as u16);
+    let rows = inv.rows();
+    assert!(rows.contains(&Row::Plain("Descent".to_string())));
+    assert!(!rows.contains(&Row::Plain("Refugees".to_string())));
+}
+
+/// `sub_5E1A` original меняет имя `MINERALS` по состоянию минеральной жизни.
+#[test]
+fn mineral_cargo_name_depends_on_life_state() {
+    assert_eq!(cargo_name(MINERALS, 4, 1), "Mineral Life");
+    assert_eq!(cargo_name(MINERALS, 4, 0xFF), "Mineral Jammed");
+    assert_eq!(cargo_name(MINERALS, 2, 1), "Mineral Jammed");
+    assert_eq!(cargo_name(MINERALS, 4, 0), "Mineral Jammed");
+    assert_eq!(cargo_name(0, 2, 0xFF), "Food");
 }
 
 /// Заголовок по центру и двухцветный, параметры с большой буквы, рамка не

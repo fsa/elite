@@ -3,8 +3,8 @@
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, Mission3Prompt, Mission3Session, Mission3Step, MissionCompletePrompt, MissionPrompt,
-    MissionSession, MissionSessionStep, StationNativePending,
+    App, HandoffScreen, Mission3Prompt, Mission3Session, Mission3Step, MissionCompletePrompt,
+    MissionPrompt, MissionSession, MissionSessionStep, StationNativePending,
 };
 use crate::equip;
 use crate::flight;
@@ -222,24 +222,129 @@ impl App<'_> {
         self.save_editor_hex_input.clear();
     }
 
-    /// Кнопка ` — единый выход в эмулятор из всех режимов. На заставке
-    /// нажатие переключает нативный титр и родное интро; повторное нажатие
-    /// возвращает титр, не перезапуская Z80.
+    /// Кнопка `` ` `` переключает нативный экран и экран эмулятора. Из
+    /// эмулятора она возвращает в ранее выбранный нативный экран, а не
+    /// всегда в страницу капитана. На заставке это переключатель нативного
+    /// титра и родного интро; Z80 не перезапускается.
     pub(super) fn toggle_emulator_handoff(&mut self) {
-        if self.machine.intro_seen && self.splash_emulator {
-            self.clear_handoff_overlays();
-            self.splash_emulator = false;
-            self.station_emulator = false;
-            self.flight_emulator = false;
-            self.close_all_native();
-            return;
+        if self.emulator_screen_active() {
+            self.restore_handoff_screen();
+        } else {
+            self.handoff_to_emulator();
         }
-        self.handoff_to_emulator();
+    }
+
+    /// Показывается ли сейчас именно экран эмулятора, а не нативная
+    /// надстройка. Нативные экраны (включая карту) управляют вводом сами,
+    /// поэтому `` ` `` над ними уходит в эмулятор, а не возвращает экран назад.
+    pub(super) fn emulator_screen_active(&self) -> bool {
+        if self.machine.intro_seen {
+            return self.splash_emulator;
+        }
+        if self.inventory.is_active()
+            || self.shop.active
+            || self.hdmap.active
+            || self.status.active
+            || self.sysinfo.active
+            || self.market.native
+            || self.flight.active
+            || self.docked.is_active()
+        {
+            return false;
+        }
+        self.station_emulator || self.flight_emulator
+    }
+
+    /// Экран, который был выбран последним. Используется при передаче
+    /// управления эмулятору, чтобы `` ` `` смог вернуть его без догадок.
+    fn selected_native_screen(&self) -> HandoffScreen {
+        if self.machine.intro_seen {
+            return HandoffScreen::Intro;
+        }
+        if self.hdmap.active {
+            return HandoffScreen::Map(self.hdmap.mode());
+        }
+        if self.shop.active {
+            return HandoffScreen::Shop;
+        }
+        if self.inventory.is_active() {
+            return HandoffScreen::Inventory;
+        }
+        // Сначала реально открытые страницы: `station_native` остаётся взведённым
+        // под любой надстройкой на станции и не должен перебивать их выбор.
+        if self.status.active {
+            return HandoffScreen::Status;
+        }
+        if self.sysinfo.active {
+            return HandoffScreen::SysInfo;
+        }
+        if self.market.native {
+            return HandoffScreen::Market;
+        }
+        if self.flight.active {
+            return HandoffScreen::Flight(self.flight.view_dir);
+        }
+        if self.station_native {
+            return HandoffScreen::Status;
+        }
+        if flight::z80_is_docked(&self.machine.mem) {
+            HandoffScreen::Status
+        } else {
+            HandoffScreen::Flight(flight::ViewDir::Forward)
+        }
+    }
+
+    /// Вернуть нативный экран, выбранный до выхода в эмулятор. Масштаб карты,
+    /// направление вида и открытая страница сохраняются. На станции экран
+    /// сразу забирает управление у Z80, как при обычном открытии.
+    pub(super) fn restore_handoff_screen(&mut self) {
+        let screen = self.handoff_screen.take().unwrap_or_else(|| {
+            if self.machine.intro_seen {
+                HandoffScreen::Intro
+            } else if flight::z80_is_docked(&self.machine.mem) {
+                HandoffScreen::Status
+            } else {
+                HandoffScreen::Flight(flight::ViewDir::Forward)
+            }
+        });
+        self.clear_handoff_overlays();
+        self.close_all_native();
+        self.cancel_pending_station();
+        self.splash_emulator = false;
+        self.station_emulator = false;
+        self.flight_emulator = false;
+        self.emulator_transition_lock = false;
+        match screen {
+            HandoffScreen::Intro => {}
+            HandoffScreen::Status => {
+                if !self.machine.intro_seen && flight::z80_is_docked(&self.machine.mem) {
+                    self.enter_native_station();
+                }
+                self.open_status();
+            }
+            HandoffScreen::Flight(dir) => self.show_flight(dir),
+            other => {
+                if !self.machine.intro_seen && flight::z80_is_docked(&self.machine.mem) {
+                    self.enter_native_station();
+                }
+                match other {
+                    HandoffScreen::Map(mode) => self.open_hdmap_mode(mode),
+                    HandoffScreen::Shop => self.open_shop(),
+                    HandoffScreen::Inventory => self.open_inventory(),
+                    HandoffScreen::SysInfo => self.open_sysinfo(),
+                    HandoffScreen::Market => self.open_market(),
+                    _ => unreachable!(),
+                }
+            }
+        }
     }
 
     /// Нативный экран передаёт управление эмулятору: скрываем все нативные
     /// экраны и показываем кадр Z80 без дополнительных клавиш.
     pub(super) fn handoff_to_emulator(&mut self) {
+        // Запоминаем экран до закрытия надстроек: по `` ` `` нужно вернуться
+        // именно к нему, а не к стандартной странице капитана.
+        self.handoff_screen = Some(self.selected_native_screen());
         // Пауза, меню и редактор тоже удерживают Z80: снимаем их до того, как
         // отдать управление, иначе эмулятор останется замороженным.
         self.clear_handoff_overlays();
@@ -256,8 +361,8 @@ impl App<'_> {
             self.station_emulator = false;
             self.flight_emulator = false;
         } else if flight::z80_is_docked(&self.machine.mem) {
-            // На станции сохраняем прежний смысл флагов: `station_emulator`
-            // включает обработку оригинальных клавиш из режима эмулятора.
+            // На станции флаг показывает, что экран принадлежит эмулятору:
+            // оригинальные клавиши в этом режиме идут в Z80.
             self.station_emulator = true;
             self.flight_emulator = false;
         } else {
@@ -431,11 +536,12 @@ impl App<'_> {
         self.pending_key = None;
     }
 
-    /// Открыть нативный экран инвентаря (Enter). На станции и в нативном
-    /// полёте экран показывается сразу по живым данным: Z80 не переводится на
-    /// экран `0x0C`, поэтому симуляция и заморозка станции не нарушаются. Из
-    /// режима эмулятора экран открывается только когда оригинал уже дошёл до
-    /// своего инвентаря (см. `App::emulator_screen_key`).
+    /// Открыть нативный экран инвентаря (`Enter`/`F5`). На станции и в
+    /// нативном полёте экран показывается сразу по живым данным: Z80 не
+    /// переводится на экран `0x0C`, поэтому симуляция и заморозка станции не
+    /// нарушаются. `F5` открывает его сразу и из режима эмулятора; `Enter`
+    /// там принадлежит игре и F-клавиши не заменяет: вернуться в нативный
+    /// режим можно только `F1`–`F10` или кнопкой `` ` ``.
     pub(super) fn open_inventory(&mut self) {
         self.close_hdmap();
         self.shop.close();

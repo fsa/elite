@@ -13,7 +13,6 @@ use crate::keys::{
     matrix_pos, SHIP_CONTROL_KEYS,
 };
 use crate::native;
-use crate::state::OriginalScreen;
 use crate::storage;
 use crate::world;
 
@@ -21,19 +20,22 @@ impl App<'_> {
     /// Нажатие `F1`-`F9`: отдать игре соответствующую оригинальную клавишу
     /// или переключить нативный экран.
     ///
-    /// На станции `F1` — вылет, `F5` — оборудование, `F6` — карта, `F7` —
-    /// планеты, `F8` — цены, `F9` — статус. `F2`-`F4` пустые: их цифры увели бы
-    /// эмулятор в несовместимые с нативным режимом экраны оригинала.
-    /// `F5`-`F9` возвращают управление из эмулятора на нативный экран.
+    /// На станции `F1` — вылет, `F4` — оборудование, `F6` — карта, `F7` —
+    /// планеты, `F8` — цены, `F9` — статус; `F5` открывает инвентарь в любом
+    /// состоянии. `F2`/`F3` пустые: их цифры увели бы эмулятор в несовместимые
+    /// с нативным режимом экраны оригинала. Именно `F1`-`F10` (и кнопка `` ` ``)
+    /// возвращают управление из эмулятора; оригинальные клавиши там идут в игру.
     fn function_key(&mut self, code: KeyCode) {
         if self.menu {
             return;
         }
-        // F5 — нативная закупка оборудования на станции. В полёте и в других
-        // состояниях отдельного действия нет.
-        if code == KeyCode::F5 {
+        // F4 повторяет клавишу `4` оригинала: на станции это закупка
+        // оборудования, в полёте — вид вправо (обрабатывается ниже).
+        if code == KeyCode::F4
+            && flight::z80_is_docked(&self.machine.mem)
+            && !self.machine.intro_seen
+        {
             self.close_hdmap();
-            let docked = flight::z80_is_docked(&self.machine.mem);
             self.shop.close();
             self.close_status();
             self.close_sysinfo();
@@ -44,22 +46,19 @@ impl App<'_> {
             self.pending_flight = None;
             self.pending_launch = false;
             self.pending_key = None;
-            if docked && !self.machine.intro_seen {
-                // На станции закупка полностью нативная: эмулятору не нужно
-                // передавать `L` и ждать кадр. Открытие само заберёт управление.
-                self.open_shop();
-            }
+            // На станции закупка полностью нативная: эмулятору не нужно
+            // передавать `L` и ждать кадр. Открытие само заберёт управление.
+            self.open_shop();
             return;
         }
 
         let Some(key) = function_game_key(code) else {
             return;
         };
-        // F2-F4 на станции не реализованы: оригинал по ним уходит в режимы
-        // покупки/продажи и закупки и потом не понимает клавиши нативного
-        // экрана. Поэтому цифры 2-4 в игру не отдаём и экран не переключаем.
+        // F2/F3 на станции не реализованы: оригинал по ним уходит в режимы
+        // покупки/продажи и потом не понимает клавиши нативного экрана.
         if flight::z80_is_docked(&self.machine.mem)
-            && matches!(code, KeyCode::F2 | KeyCode::F3 | KeyCode::F4)
+            && matches!(code, KeyCode::F2 | KeyCode::F3)
         {
             return;
         }
@@ -87,7 +86,7 @@ impl App<'_> {
         self.pending_market = false;
         self.menu = false;
         if docked {
-            // На станции из F1-F4 доступен только `F1` (вылет).
+            // Здесь из F1-F4 остаётся только `F1` (вылет); F4 обработан выше.
             if code == KeyCode::F1 {
                 // После стыковки Z80 может ещё несколько кадров показывать
                 // кокпит (IndDanger уже 0, но экран станции 0x0B ещё не
@@ -251,65 +250,6 @@ impl App<'_> {
                 if !self.inventory.is_active() {
                     self.open_inventory();
                 }
-            }
-            _ => return false,
-        }
-        self.release_pressed(code);
-        true
-    }
-
-    /// Нативный экран по повторному нажатию оригинальной клавиши в режиме
-    /// эмулятора.
-    ///
-    /// Первое нажатие уходит в игру: оригинал сам переходит на свой экран.
-    /// Повторное — когда игра уже показывает этот экран — забираем себе и
-    /// открываем нативный экран. Ещё одно нажатие снимает надстройку и снова
-    /// отдаёт клавишу игре, чтобы она сама ушла со своего экрана. Исключение —
-    /// инвентарь: `Enter` его не закрывает, только переход на другую страницу.
-    /// Fn-клавиши открывают натив сразу и обрабатываются отдельно.
-    ///
-    /// Возвращает `true`, если клавиша поглощена нативным экраном.
-    fn emulator_screen_key(&mut self, code: KeyCode) -> bool {
-        if !self.station_emulator && !self.flight_emulator {
-            return false;
-        }
-        let screen = self.state.screen.original();
-        // Если нативная надстройка уже открыта, клавиша возвращается игре —
-        // иначе она застряла бы на своём экране без возможности выйти.
-        match code {
-            KeyCode::KeyL if self.status.active => {
-                self.close_status();
-                return false;
-            }
-            KeyCode::KeyP if self.sysinfo.active => {
-                self.close_sysinfo();
-                return false;
-            }
-            KeyCode::KeyK if self.market.native => {
-                self.close_market();
-                return false;
-            }
-            KeyCode::Enter if screen == Some(OriginalScreen::Inventory) => {
-                if !self.inventory.is_active() {
-                    self.open_inventory();
-                }
-            }
-            KeyCode::KeyL if screen == Some(OriginalScreen::CommanderStatus) => self.open_status(),
-            KeyCode::KeyP if screen == Some(OriginalScreen::PlanetInfo) => self.open_planet_info(),
-            KeyCode::KeyK if screen == Some(OriginalScreen::MarketPrices) => self.open_market(),
-            KeyCode::KeyI | KeyCode::KeyO
-                if self.hdmap.active
-                    || matches!(
-                        screen,
-                        Some(OriginalScreen::GalacticChart | OriginalScreen::LocalChart)
-                    ) =>
-            {
-                let mode = if code == KeyCode::KeyI {
-                    hdmap::MapMode::Galaxy
-                } else {
-                    hdmap::MapMode::Local
-                };
-                self.open_hdmap_mode(mode);
             }
             _ => return false,
         }
@@ -747,28 +687,35 @@ impl App<'_> {
         if !pressed {
             return;
         }
-        // F11 / Alt+Enter — переключение полноэкранного режима во всех режимах.
-        if (code == KeyCode::F11 || (code == KeyCode::Enter && self.alt)) && !repeat {
+        // Alt+Enter — переключение полноэкранного режима во всех режимах.
+        // F11 в игре не используется и в эмулятор не уходит.
+        if code == KeyCode::Enter && self.alt && !repeat {
             self.toggle_fullscreen();
             return;
         }
-        // F10 — пустая клавиша: ни карту не открывает, ни в эмулятор
-        // ничего не уходит (в матрице ZX её нет, но обработку всё равно
-        // завершаем явно, чтобы она не задела другие режимы).
-        if code == KeyCode::F10 {
+        // F10 отсутствует в матрице ZX, но входит в F1–F10 — единственные
+        // клавиши, которыми можно вернуться из эмулятора. Возвращает в
+        // ранее выбранный нативный экран, как и вторая кнопка `` ` ``. В
+        // нативном режиме остаётся пустой и в игру ничего не уходит.
+        if code == KeyCode::F10 && !repeat {
+            if self.emulator_screen_active() {
+                self.restore_handoff_screen();
+            }
+            self.release_pressed(code);
             return;
         }
-        // Кнопка ` есть во всех режимах: она снимает нативный слой и отдаёт
-        // кадр эмулятору, не посылая в игру ни одной клавиши. Обрабатываем её
+        // Кнопка ` есть во всех режимах: из нативного экрана она отдаёт кадр
+        // эмулятору, а из эмулятора возвращает в ранее выбранный нативный
+        // экран. Ни одной игровой клавиши она не посылает. Обрабатываем её
         // раньше паузы, редактора и меню, иначе они поглотили бы нажатие.
-        // На заставке это переключатель: повторное нажатие возвращает титр.
+        // На заставке это переключатель титра и родного интро.
         if !repeat && emulator_handoff_key(code) {
             self.toggle_emulator_handoff();
             self.release_pressed(code);
             return;
         }
         // Экран сохранения/загрузки перехватывает весь ввод, включая игровые
-        // клавиши. Системные команды выше (F11/F12/F10, выход в эмулятор) уже
+        // клавиши. Системные команды выше (Alt+Enter, F10/F12, выход в эмулятор) уже
         // отработаны.
         if self.save_screen.is_some() {
             self.handle_save_screen_key(code, repeat);
@@ -970,15 +917,18 @@ impl App<'_> {
             }
             return;
         }
-        // В режиме эмулятора буквенная клавиша сначала уходит в игру: нативный
-        // экран открывает только повторное нажатие. Fn-клавиши работают сразу.
-        if !self.menu
-            && !repeat
-            && !(self.hdmap.active && self.hdmap.is_searching())
-            && self.emulator_screen_key(code)
-        {
+        // F5 — вторая клавиша инвентаря наряду с Enter. В отличие от Enter,
+        // у неё нет значения в оригинале, поэтому натив открывается сразу из
+        // любого режима: станции, полёта, эмулятора, карты или закупки.
+        if code == KeyCode::F5 && !repeat && !self.menu && !self.machine.intro_seen {
+            if !self.inventory.is_active() {
+                self.open_inventory();
+            }
+            self.release_pressed(code);
             return;
         }
+        // В режиме эмулятора все оригинальные клавиши принадлежат игре:
+        // нативный экран открывают только `F1`–`F10` и кнопка `` ` ``.
         if self.station_native
             && !self.menu
             && !repeat
@@ -1012,8 +962,7 @@ impl App<'_> {
             let switch_screen = function_game_key(code).is_some()
                 || matches!(
                     code,
-                    KeyCode::F5
-                        | KeyCode::F6
+                    KeyCode::F6
                         | KeyCode::F7
                         | KeyCode::F8
                         | KeyCode::F9
@@ -1051,10 +1000,10 @@ impl App<'_> {
             }
             return;
         }
-        // Экран закупки (F5): выход обратно по F5 и Esc запрещён. Закрыть
+        // Экран закупки (F4): выход обратно по F4 и Esc запрещён. Закрыть
         // его можно переключением на другой экран по Fn или игровой
-        // (буквенной) клавише.
-        if code == KeyCode::F5 && !repeat && self.shop.active {
+        // (буквенной) клавише; F5 теперь уходит в инвентарь.
+        if code == KeyCode::F4 && !repeat && self.shop.active {
             return;
         }
         // F7 — нативная альтернатива экрану информации о планете (`P`).
@@ -1072,9 +1021,8 @@ impl App<'_> {
             self.toggle_market();
             return;
         }
-        // `K` в режиме эмулятора показывает оригинальный экран рынка.
-        // В нативных режимах (станция и полёт) он открывает нативный экран цен.
-        // (Обрабатывается выше/ниже как информационная клавиша.)
+        // `K` в режиме эмулятора остаётся клавишей Z80 и показывает рынок
+        // оригинала; в нативных режимах экран цен открывается обработчиками выше.
         // Стрелки перехватываем только на станции: там они выбирают товар и
         // торгуют им. В полёте экран остаётся только для просмотра цен, поэтому
         // стрелки уходят эмулятору, как и все остальные клавиши.
@@ -1189,11 +1137,11 @@ impl App<'_> {
                         self.close_hdmap();
                     }
                 }
-                // F1-F4 — те же клавиши 1-4 оригинала, F5 — нативная закупка:
-                // доступные команды закрывают карту и уходят игре, нативный
-                // вид/закупка включаются по фактическому состоянию эмулятора.
-                // F2-F4 на станции остаются пустыми и карту не закрывают.
-                KeyCode::F1 | KeyCode::F2 | KeyCode::F3 | KeyCode::F4 | KeyCode::F5 if !repeat => {
+                // F1-F4 — те же клавиши 1-4 оригинала: доступные команды
+                // закрывают карту и уходят игре, нативный вид/закупка
+                // включаются по фактическому состоянию эмулятора. На станции
+                // F4 открывает закупку, F2/F3 остаются пустыми.
+                KeyCode::F1 | KeyCode::F2 | KeyCode::F3 | KeyCode::F4 if !repeat => {
                     self.function_key(code);
                 }
                 KeyCode::Equal | KeyCode::NumpadAdd => {
@@ -1209,10 +1157,10 @@ impl App<'_> {
                     self.menu = true;
                     self.menu_sel = 0;
                 }
-                // В режиме эмулятора оригинальные клавиши экранов должны
-                // открывать нативные экраны, как F7-F9, а не уходить в Z80
-                // вместе с закрытием карты. Матрицу чистим до открытия: оно
-                // само может отложить клавишу `L` для заморозки станции.
+                // Карта сама нативный экран: её клавиши переключают страницы,
+                // как F7-F9, а не уходят в Z80 вместе с закрытием карты.
+                // Матрицу чистим до открытия: оно само может отложить клавишу
+                // `L` для заморозки станции.
                 KeyCode::KeyL if !repeat => {
                     self.release_pressed(code);
                     self.toggle_status();
@@ -1260,7 +1208,7 @@ impl App<'_> {
             return;
         }
         // При открытом экране закупки всё управление принадлежит ему.
-        // Выход с экрана по F5/Esc запрещён; закрыть можно переключением на
+        // Выход с экрана по F4/Esc запрещён; закрыть можно переключением на
         // другой экран по Fn или игровой (буквенной) клавише.
         if self.shop.active {
             if self.menu {
@@ -1268,7 +1216,7 @@ impl App<'_> {
                 return;
             }
             match code {
-                KeyCode::F5 => {}
+                KeyCode::F4 => {}
                 KeyCode::Escape if !repeat => {
                     if self.shop.mount_open() {
                         self.shop.cancel_mount();
@@ -1403,10 +1351,9 @@ impl App<'_> {
             return;
         }
         // F1-F4 повторяют клавиши 1-4 основной игры. Если Z80 уже в полёте,
-        // сразу включается нативный вид; на станции сначала идёт её команда,
-        // а рендер появляется только после перехода игры. F5 на станции
-        // открывает нативную закупку.
-        if code == KeyCode::F5 || function_game_key(code).is_some() {
+        // сразу включается нативный вид; на станции F1 — вылет, F4 — закупка,
+        // а F2/F3 не передаются в эмулятор. F5 обработан выше.
+        if function_game_key(code).is_some() {
             self.function_key(code);
             return;
         }
