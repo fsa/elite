@@ -55,15 +55,15 @@ fn rows_follow_original_and_skip_empty_cargo() {
     assert_eq!(rows[1], Row::Pair("Cash".to_string(), "100.0 Cr".to_string()));
     assert_eq!(rows[2], Row::Blank);
     assert!(rows.contains(&Row::Blue("Large Cargo Bay".to_string())));
-    assert!(rows.contains(&Row::Pair("Food".to_string(), "2".to_string())));
-    assert!(rows.contains(&Row::Pair(
+    assert!(rows.contains(&Row::Good("Food".to_string(), "2t".to_string())));
+    assert!(rows.contains(&Row::Good(
         "Mineral Life".to_string(),
-        "4".to_string()
+        "4t".to_string()
     )));
     assert!(
         !rows
             .iter()
-            .any(|row| matches!(row, Row::Pair(name, _) if name == "Textiles")),
+            .any(|row| matches!(row, Row::Good(name, _) if name == "Textiles")),
         "пустая ячейка груза не должна печататься"
     );
     assert!(
@@ -105,7 +105,7 @@ fn passenger_row_chooses_refugees_or_descent() {
     inv.open(&mem, pilot as u16);
     let rows = inv.rows();
     assert!(rows.contains(&Row::Plain("Refugees".to_string())));
-    assert!(!rows.iter().any(|row| matches!(row, Row::Pair(name, _) if name == "Food")));
+    assert!(!rows.iter().any(|row| matches!(row, Row::Good(name, _) if name == "Food")));
 
     mem[pilot + OFF_TARGON_WAR] = 3;
     mem[pilot + OFF_RATING2] = DESCENT_RATING;
@@ -123,6 +123,65 @@ fn mineral_cargo_name_depends_on_life_state() {
     assert_eq!(cargo_name(MINERALS, 2, 1), "Mineral Jammed");
     assert_eq!(cargo_name(MINERALS, 4, 0), "Mineral Jammed");
     assert_eq!(cargo_name(0, 2, 0xFF), "Food");
+}
+
+/// `sub_E31E` печатает после числа единицу груза строчными: `t`, `kg` или `g`.
+#[test]
+fn cargo_quantities_include_original_units() {
+    assert_eq!(cargo_unit(0), "t");
+    assert_eq!(cargo_unit(MINERALS), "t");
+    assert_eq!(cargo_unit(13), "kg");
+    assert_eq!(cargo_unit(14), "kg");
+    assert_eq!(cargo_unit(15), "g");
+    assert_eq!(cargo_unit(16), "t");
+
+    let mut mem = vec![0u8; 0xE000];
+    let pilot = 0xD054usize;
+    mem[pilot + OFF_CARGO + 13] = 2;
+    mem[pilot + OFF_CARGO + 15] = 3;
+    let mut inv = Inventory::new();
+    inv.open(&mem, pilot as u16);
+    let rows = inv.rows();
+    assert!(rows.contains(&Row::Good("Gold".to_string(), "2kg".to_string())));
+    assert!(rows.contains(&Row::Good("Gem-Stones".to_string(), "3g".to_string())));
+}
+
+/// Имена товаров рисуются белым: в original они идут вместе с числом, а не
+/// голубыми подписями параметров вроде Fuel и Cash.
+#[test]
+fn goods_names_are_white() {
+    let mut mem = vec![0u8; 0xE000];
+    let pilot = 0xD054usize;
+    mem[pilot + OFF_CARGO] = 2; // Food
+    let mut inv = Inventory::new();
+    inv.open(&mem, pilot as u16);
+
+    let mut hd = Frame::new(1280, 960);
+    inv.draw(&mut hd, ZX_FONT);
+    let px = hd.pixels();
+
+    let text = (960f32 / 300.0).floor().max(1.0) as usize;
+    let cell = 8 * text as i32;
+    let frame_line = cockpit::LINE.max(1);
+    let margin = cockpit::panel_geometry(1280, 960).margin;
+    let x = margin + frame_line + cell;
+    let row_h = cell + cell / 2;
+    // Fuel, Cash, пустая строка и первая строка груза.
+    let y = margin + frame_line + cell + 2 * cell + 3 * row_h;
+
+    let mut white = false;
+    let mut cyan = false;
+    for yy in y..(y + cell) {
+        for xx in x..(x + 4 * cell) {
+            match px[yy as usize * hd.width + xx as usize] {
+                FRAME => white = true,
+                LABEL => cyan = true,
+                _ => {}
+            }
+        }
+    }
+    assert!(white, "имя Food не нарисовано белым");
+    assert!(!cyan, "имя Food нарисовано голубым");
 }
 
 /// Заголовок по центру и двухцветный, параметры с большой буквы, рамка не

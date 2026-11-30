@@ -2,7 +2,8 @@
 //!
 //! Повторяет содержимое оригинального `Cmd_Ent_Inventory` (`0xF0B8`):
 //! `FUEL`, `CASH`, пустую строку, синюю `LARGE CARGO BAY` при взведённом
-//! флаге, затем список из 17 товаров с количеством в трюме. Если в трюме
+//! флаге, затем список из 17 товаров с количеством и единицей измерения
+//! (`t`, `kg`, `g` — `sub_E31E`). Имена товаров печатаются белым. Если в трюме
 //! беженцы или десант, original вместо списка печатает `REFUGEES`/`DESCENT`
 //! (`sub_7A27`); нативный экран делает то же. Экран ничего не меняет: все
 //! поля — снимок живой памяти Z80, вводом управляет слой приложения.
@@ -60,13 +61,16 @@ const LABEL: u32 = 0xFF00_D7D7;
 /// Колонка количества: original ставит печать числа на 13-ю позицию.
 const VALUE_COL: i32 = 15;
 
-/// Одна строка экрана: пустота, текст, синяя строка или имя со значением.
+/// Одна строка экрана: пустота, текст, синяя строка, параметр или товар.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Row {
     Blank,
     Plain(String),
     Blue(String),
+    /// Подпись параметра голубая, как на странице капитана.
     Pair(String, String),
+    /// Имя товара original печатает белым, вместе с количеством.
+    Good(String, String),
 }
 
 /// Экран инвентаря.
@@ -169,9 +173,9 @@ impl Inventory {
                 if quantity == 0 {
                     continue;
                 }
-                rows.push(Row::Pair(
+                rows.push(Row::Good(
                     cargo_name(i, quantity, self.mineral_life).to_string(),
-                    quantity.to_string(),
+                    format!("{}{}", quantity, cargo_unit(i)),
                 ));
             }
         }
@@ -223,12 +227,27 @@ impl Inventory {
                     f.draw_text(font, x, y, &name, LABEL, text);
                     f.draw_text(font, x + VALUE_COL * cell, y, &value, FRAME, text);
                 }
+                Row::Good(name, value) => {
+                    f.draw_text(font, x, y, &name, FRAME, text);
+                    f.draw_text(font, x + VALUE_COL * cell, y, &value, FRAME, text);
+                }
             }
             y += row_h;
         }
 
         // Рамка рисуется последней, чтобы не перекрывалась содержимым.
         draw_screen_frame(f, margin, frame);
+    }
+}
+
+/// Единица количества груза по `sub_E31E`: `t` для всех товаров, кроме
+/// золота/платины (`kg`) и драгоценных камней (`g`). Original печатает её
+/// сразу после числа, без пробела, в нижнем регистре.
+fn cargo_unit(index: usize) -> &'static str {
+    match index {
+        13 | 14 => "kg",
+        15 => "g",
+        _ => "t",
     }
 }
 
