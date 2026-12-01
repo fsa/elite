@@ -140,3 +140,36 @@ fn fuel_for_distance_matches_game() {
     // Переполнение 16 бит: игра подставляет 0xFFFF -> 1020.
     assert_eq!(fuel_for_distance(0x10000), 1020);
 }
+
+/// Временный диагностический тест: 15-й техуровень в восьми галактиках.
+// cargo test --no-default-features galaxy::tests::probe_tech_level_15 -- --nocapture 2>&1 | tail -60
+
+#[test]
+fn probe_tech_level_15() {
+    let mut seed: [u8; 6] = SEED;
+    for g in 0..8 {
+        let p = planets(seed);
+        let tech = |pl: &Planet| crate::sysinfo::info_from_state(pl.state, "", 0).tech_level;
+        let hits: Vec<&Planet> = p.iter().filter(|pl| tech(pl) == 15).collect();
+        let max = p.iter().map(tech).max().unwrap();
+        println!(
+            "galaxy {} seed {:02X?} max {} count {}",
+            g + 1,
+            seed,
+            max,
+            hits.len()
+        );
+        for pl in hits {
+            println!(
+                "  #{} {} x={} y_raw={}",
+                pl.index,
+                name(pl.state, DIGRAPHS),
+                pl.x,
+                pl.y_raw
+            );
+        }
+        for b in seed.iter_mut() {
+            *b = b.rotate_left(1);
+        }
+    }
+}
