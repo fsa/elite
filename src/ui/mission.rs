@@ -30,7 +30,7 @@ const COMPLETE_BG: u32 = 0xFF00_00D7;
 
 /// Текст вопроса 3-й миссии из `docs/z80/mission3.md`: регистр и формулировка
 /// сохранены. Переносы строк делает нативный слой по ширине экрана.
-const MISSION3_OFFER: &str = "A BRAVE COMMANDER\nFOR A SPECIAL MISSION\n\nAre you interested (Y/N)?";
+const MISSION3_OFFER: &str = "A BRAVE COMMANDER\n\nFOR A SPECIAL MISSION\n\n\nAre you interested (Y/N)?";
 /// Имя планеты original генерирует из `PilotGalaxyData0`: это фиксированная
 /// система галактики, не текущая (`PlanetPresent`) и не выбранная на карте
 /// цель (`PlanetName`). В брифинге имя идёт один раз в обычном регистре, а в
@@ -104,8 +104,8 @@ pub(crate) fn draw_mission3(
             // Y/N и подсказка, которая рисуется ниже текста.
             draw_screen(frame, MISSION3_OFFER_BG, "", |frame, area| {
                 draw_centered(frame, area.x, area.top, "WANTED", area.step);
-                draw_wrapped_centered(frame, area, MISSION3_OFFER, 2);
-                let y = area.top + area.step * 7;
+                draw_wrapped_centered(frame, area, MISSION3_OFFER, 3);
+                let y = area.top + area.step * 11;
                 draw_answer(frame, area.x, y, "Y - Accept", accept, area.step);
                 draw_answer(
                     frame,
