@@ -1,11 +1,12 @@
 //! Чтение и запись состояния командира: список товаров, цены и деньги.
 
 use super::Shop;
-use super::items::{BAY_TONS, MAX_ITEMS, TOAST_FRAMES};
+use super::items::{CARGO_BAY_ITEM, MAX_ITEMS, TOAST_FRAMES};
 use super::layout::{
-    BASE_CARGO_TONS, FLAG_BASE, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL,
-    OFF_LASERS, OFF_MISSILES, OFF_TECH,
+    FLAG_BASE, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
+    OFF_MISSILES, OFF_TECH,
 };
+use crate::equipment;
 
 impl Shop {
     /// Прочитать состояние командира и построить список товаров.
@@ -28,13 +29,10 @@ impl Shop {
         for n in 1..=MAX_ITEMS as u8 {
             self.fitted[n as usize] = self.flag_fitted(mem, n);
         }
-        // Вместимость трюма: как `SetMaxTonnage` в оригинале — 20 тонн базово,
-        // плюс 15 за каждый установленный большой грузовой отсек.
-        self.cargo_cap = if self.fitted[3] {
-            BASE_CARGO_TONS.saturating_add(BAY_TONS)
-        } else {
-            BASE_CARGO_TONS
-        };
+        // Вместимость трюма — прямо по `SetMaxTonnage`, то есть по счётчику
+        // `PilotLargeCargo`, а не по признаку «достигнут предел»: у Cobra
+        // Mk IV отсеков может быть до четырёх (20/35/50/65/80 тонн).
+        self.cargo_cap = equipment::max_tonnage(mem[self.flag_addr(CARGO_BAY_ITEM)]);
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));
         // Наведение переживает перерисовку (после клика список обновляется,
         // но указатель остаётся на той же строке).
@@ -46,28 +44,61 @@ impl Shop {
         self.pilot() + FLAG_BASE + number as usize
     }
 
-    /// «Установлено» ли оборудование товара `number` (только флаговые).
+    /// `byte_D08E != 0`: у командира Cobra Mk IV.
+    pub(super) fn cobra_mk4(&self, mem: &[u8]) -> bool {
+        equipment::is_cobra_mk4(mem[self.pilot() + OFF_COBRA])
+    }
+
+    /// Предел одинаковых устройств: 1 у Mk III, 4 у Mk IV.
+    pub(super) fn max_units(&self, mem: &[u8]) -> u8 {
+        equipment::max_units(self.cobra_mk4(mem))
+    }
+
+    /// Сколько устройств товара `number` уже установлено.
     ///
-    /// У Кладова (`sub_EC4B`): `(flag|0x80)+1 == byte_D08E`; для грузового
-    /// отсека `sub_6FFB` сравнивает сырое значение (`flag+1 == byte_D08E`),
-    /// и отдельно обрабатывает миссионную метку `0x59` (товар считается
-    /// «не установленным», при покупке метка конвертируется в настоящий
-    /// отсек).
-    fn flag_fitted(&self, mem: &[u8], number: u8) -> bool {
+    /// Ячейки хранят счётчик со сдвинутой базой (`0xFF` — одно устройство и
+    /// т. д.); расшифровка общая со страницей капитана. Миссионная метка
+    /// `0x59` в `PilotLargeCargo` (`sub_6FFB`) считается одним отсеком.
+    pub(super) fn units(&self, mem: &[u8], number: u8) -> u8 {
         let flag = mem[self.flag_addr(number)];
-        let cobra = mem[self.pilot() + OFF_COBRA];
-        if number == 3 {
-            flag.wrapping_add(1) == cobra
+        if number == CARGO_BAY_ITEM && flag == 0x59 {
+            1
         } else {
-            (flag | 0x80).wrapping_add(1) == cobra
+            equipment::count(flag)
         }
+    }
+
+    /// «Установлено» в смысле магазина: достигнут предел корабля.
+    ///
+    /// У Кладова `sub_EC4B`/`sub_6FFB` сравнивают счётчик с `byte_D08E`.
+    /// Сравнение с самим маркером работает только для штатных значений
+    /// (`0` и `0xFD`); кастомные сейвы ставят `1` как булев признак Mk IV,
+    /// поэтому предел берётся по типу корабля, а счётчик — по формуле страницы
+    /// капитана. Для штатных сейвов результат совпадает с original.
+    fn flag_fitted(&self, mem: &[u8], number: u8) -> bool {
+        self.units(mem, number) >= self.max_units(mem)
     }
 
     /// Отметить товар купленным (см. [`Self::flag_fitted`]).
     pub(super) fn mark_fitted(&mut self, mem: &mut [u8], number: u8) {
-        // `loc_EA75`: `dec (hl)` — с нуля получается 0xFF.
-        let a = self.flag_addr(number);
-        mem[a] = mem[a].wrapping_sub(1);
+        let addr = self.flag_addr(number);
+        let flag = mem[addr];
+        let next = equipment::count(flag).saturating_add(1);
+        if number == CARGO_BAY_ITEM {
+            // Отсек хранится только в штатном виде: `FF/FE/FD/FC` — 1..4.
+            // Так `SetMaxTonnage` оригинала понимает его и после кастомного
+            // положительного значения (например, `0x02`).
+            mem[addr] = 0u8.wrapping_sub(next);
+        } else if flag == 0 || flag >= 0x7C {
+            // `loc_EA75`: `dec (hl)` — с нуля получается 0xFF. У ECM это
+            // сохраняет снятый бит 7 после стыковки (`0x7F` -> `0x7E` -> ...);
+            // штатные счётчики лежат в `7C..7F` и `FC..FF`.
+            mem[addr] = flag.wrapping_sub(1);
+        } else {
+            // Положительное значение из кастомного сейва (`0x04` — четыре
+            // устройства) увеличиваем как число, а не уменьшаем.
+            mem[addr] = next;
+        }
     }
 
     /// Цена товара `number` (1..14) из таблицы, десятые.

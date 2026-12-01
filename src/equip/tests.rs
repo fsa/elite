@@ -2,11 +2,12 @@
 
 use super::Shop;
 use super::items::{
-    ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS, TOAST_FRAMES,
+    CARGO_BAY_ITEM, ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS,
+    TOAST_FRAMES,
 };
 use super::layout::{
-    KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS, OFF_MISSILES,
-    OFF_TECH,
+    KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
+    OFF_MINERAL, OFF_MISSILES, OFF_TECH,
 };
 use super::render::{BG, CURSOR_BG, FITTED_FG, FRAME, LABEL, WARN_BG, fmt_fuel, wrap};
 use crate::cockpit::BAR_MAGENTA;
@@ -71,6 +72,18 @@ fn opened() -> (Shop, Vec<u8>) {
     shop.open(&mem, KLADOV_SHOP);
     shop.win_w = 1280;
     shop.win_h = 720;
+    (shop, mem)
+}
+
+/// Открыть магазин в режиме Cobra Mk IV. `marker` — значение `byte_D08E`:
+/// original пишет `0xFD`, кастомные сейвы используют `1` как булев признак.
+fn opened_cobra(marker: u8) -> (Shop, Vec<u8>) {
+    let (mut shop, mut mem) = opened();
+    let p = shop.pilot();
+    mem[p + OFF_COBRA] = marker;
+    mem[shop.flag_addr(CARGO_BAY_ITEM)] = 0;
+    mem[p + OFF_FREE_CARGO] = 20;
+    shop.refresh(&mem);
     (shop, mem)
 }
 
@@ -403,6 +416,154 @@ fn layout_has_room_for_prices_and_panel() {
     assert_eq!(fmt_fuel(0), "0.0");
     assert_eq!(fmt_fuel(35), "3.5");
     assert!(wrap("survive ship destruction", 20).len() >= 2);
+}
+
+/// Cobra Mk IV принимает до четырёх грузовых отсеков: счётчик идёт
+/// `FF -> FE -> FD -> FC`, свободный трюм растёт на 15, а вместимость
+/// пересчитывается по числу отсеков (20/35/50/65/80). Штатный маркер `0xFD`
+/// и булев `1` из кастомных сейвов ведут себя одинаково.
+#[test]
+fn cobra_mk4_buys_four_cargo_bays() {
+    for marker in [0xFD, 0x01] {
+        let (mut shop, mut mem) = opened_cobra(marker);
+        let bay = shop.flag_addr(CARGO_BAY_ITEM);
+        let before = cash_of(&mem);
+        assert_eq!(shop.cargo_cap, 20, "marker {marker:#x}");
+        assert!(!shop.fitted[CARGO_BAY_ITEM as usize]);
+
+        for n in 1..=4u8 {
+            shop.buy_number(&mut mem, CARGO_BAY_ITEM);
+            assert_eq!(mem[bay], 0u8.wrapping_sub(n), "marker {marker:#x}");
+            assert_eq!(shop.units(&mem, CARGO_BAY_ITEM), n);
+            assert_eq!(shop.free_cargo, 20 + 15 * n);
+            assert_eq!(shop.cargo_cap, 20 + 15 * n);
+            assert_eq!(shop.fitted[CARGO_BAY_ITEM as usize], n == 4);
+        }
+        assert_eq!(before - cash_of(&mem), 4 * 4000, "четыре отсека");
+
+        let after = cash_of(&mem);
+        shop.buy_number(&mut mem, CARGO_BAY_ITEM);
+        assert_eq!(
+            shop.toast_text(),
+            Some("Large Cargo Bay already fitted")
+        );
+        assert_eq!(cash_of(&mem), after, "пятый отсек не оплачивается");
+        assert_eq!(mem[bay], 0xFC);
+    }
+}
+
+/// Обычные флаги у Cobra Mk IV тоже покупаются до четырёх штук; только
+/// четвёртая ячейка `0xFC` считается пределом.
+#[test]
+fn cobra_mk4_allows_four_flags() {
+    for marker in [0xFD, 0x01] {
+        let (mut shop, mut mem) = opened_cobra(marker);
+        let dock = shop.flag_addr(11);
+        let before = cash_of(&mem);
+        assert_eq!(mem[dock], 0);
+
+        for n in 1..=4u8 {
+            shop.buy_number(&mut mem, 11);
+            assert_eq!(mem[dock], 0u8.wrapping_sub(n), "marker {marker:#x}");
+            assert_eq!(shop.units(&mem, 11), n);
+            assert_eq!(shop.fitted[11], n == 4);
+        }
+        assert_eq!(before - cash_of(&mem), 4 * 15000);
+
+        let after = cash_of(&mem);
+        shop.buy_number(&mut mem, 11);
+        assert_eq!(
+            shop.toast_text(),
+            Some("Docking Computer already fitted")
+        );
+        assert_eq!(cash_of(&mem), after);
+        assert_eq!(mem[dock], 0xFC);
+    }
+}
+
+/// ECM после стыковки хранится как `0x7F` (бит 7 снят). Покупки сохраняют
+/// этот вид: `0x7E`, `0x7D`, `0x7C`; на `0x7C` достигается предел четырёх.
+#[test]
+fn cobra_mk4_ecm_keeps_docked_bit_until_limit() {
+    for marker in [0xFD, 0x01] {
+        let (mut shop, mut mem) = opened_cobra(marker);
+        let ecm = shop.flag_addr(4);
+        assert_eq!(mem[ecm], 0x7F);
+        assert_eq!(shop.units(&mem, 4), 1);
+        assert!(!shop.fitted[4]);
+
+        for n in 1..=3u8 {
+            shop.buy_number(&mut mem, 4);
+            assert_eq!(mem[ecm], 0x7F - n);
+            assert_eq!(shop.units(&mem, 4), n + 1);
+        }
+        assert_eq!(mem[ecm], 0x7C);
+        assert!(shop.fitted[4]);
+    }
+}
+
+/// Положительные значения из кастомных сейвов (`0x04` — четыре устройства)
+/// читаются как количество: при пределе четырёх покупка не меняет ни ячейку,
+/// ни деньги.
+#[test]
+fn cobra_mk4_positive_flag_count_is_at_limit() {
+    let (mut shop, mut mem) = opened_cobra(0x01);
+    let unit = shop.flag_addr(10);
+    mem[unit] = 4;
+    shop.refresh(&mem);
+    assert_eq!(shop.units(&mem, 10), 4);
+    assert!(shop.fitted[10]);
+
+    let before = cash_of(&mem);
+    shop.buy_number(&mut mem, 10);
+    assert_eq!(shop.toast_text(), Some("Energy Unit already fitted"));
+    assert_eq!(cash_of(&mem), before);
+    assert_eq!(mem[unit], 4);
+}
+
+/// Вместимость трюма считается по счётчику отсеков, даже если магазин ещё
+/// не открывали на покупку. Вырожденные значения повторяют формулу
+/// `SetMaxTonnage`, а не трактуются как «число отсеков».
+#[test]
+fn cargo_cap_reads_bay_counter() {
+    for (marker, flag, cap) in [
+        (0x00, 0x00, 20),
+        (0x00, 0xFF, 35),
+        (0xFD, 0xFF, 35),
+        (0xFD, 0xFE, 50),
+        (0xFD, 0xFD, 65),
+        (0xFD, 0xFC, 80),
+        (0x01, 0xFC, 80),
+        (0x01, 0x01, 5),
+        (0x01, 0xEE, 34),
+    ] {
+        let (mut shop, mut mem) = opened_cobra(marker);
+        mem[shop.flag_addr(CARGO_BAY_ITEM)] = flag;
+        shop.refresh(&mem);
+        assert_eq!(shop.cargo_cap, cap, "marker {marker:#x}, flag {flag:#x}");
+    }
+}
+
+/// Миссионная метка отсека `0x59` (`sub_6FFB`) превращается в настоящий
+/// отсек: минеральная жизнь снимается, счётчик становится `FE` (два отсека),
+/// потому что покупка добавляет ещё один к уже отмеченному.
+#[test]
+fn cobra_mk4_mission_bay_marker_becomes_real_bay() {
+    let (mut shop, mut mem) = opened_cobra(0x01);
+    let p = shop.pilot();
+    let bay = shop.flag_addr(CARGO_BAY_ITEM);
+    mem[bay] = 0x59;
+    mem[p + OFF_MINERAL] = 1;
+    mem[p + OFF_FREE_CARGO] = 20;
+    shop.refresh(&mem);
+    assert_eq!(shop.units(&mem, CARGO_BAY_ITEM), 1);
+    assert!(!shop.fitted[CARGO_BAY_ITEM as usize]);
+
+    shop.buy_number(&mut mem, CARGO_BAY_ITEM);
+    assert_eq!(mem[bay], 0xFE);
+    assert_eq!(mem[p + OFF_MINERAL], 0);
+    assert_eq!(shop.free_cargo, 35);
+    assert_eq!(shop.cargo_cap, 50);
 }
 
 /// Отладочный дамп экрана в `tmp/equip.ppm` по данным образа Кладова:

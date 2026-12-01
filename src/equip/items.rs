@@ -62,6 +62,8 @@ pub(super) const LASER_ITEMS: [u8; 5] = [0, 5, 6, 13, 14];
 
 /// Максимум товаров в списке.
 pub(super) const MAX_ITEMS: usize = 14;
+/// Номер товара «Large Cargo Bay» (`PilotLargeCargo`).
+pub(super) const CARGO_BAY_ITEM: u8 = 3;
 /// Полный бак (SetPilotFuel: `ld a,46h; call SetPilotFuel`).
 pub(super) const FUEL_MAX: u8 = 70;
 /// Максимум ракет (`cp 4; jp nc`).

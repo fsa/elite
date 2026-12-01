@@ -28,6 +28,7 @@ mod cockpit;
 mod display;
 mod docked;
 mod equip;
+mod equipment;
 mod flight;
 mod font;
 mod galaxy;

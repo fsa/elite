@@ -22,6 +22,7 @@
 //! перенесены в редактор отгрузок.
 
 use crate::display::Frame;
+use crate::equipment;
 use crate::galaxy::{self, GalaxyLayout};
 use crate::rating;
 
@@ -339,30 +340,9 @@ fn read_equipment(block: &[u8], cobra: bool) -> Vec<String> {
 /// Строка оборудования с количеством для Cobra Mk IV.
 fn equipment_line(name: &str, flag: u8, cobra: bool) -> String {
     if cobra {
-        format!("{} {}", equipment_count(flag), name)
+        format!("{} {}", equipment::count(flag), name)
     } else {
         name.to_string()
-    }
-}
-
-/// Число устройств в ячейке оборудования.
-///
-/// `Cmd_L_PilotInfo` перед печатью делает `set 7,b`, а затем `ld a,30h / sub b`:
-/// для корректных ячеек получается ASCII-цифра. Так `0x7F` (неактивная ECM) и
-/// `0xFF` (активная) дают `1`, `0xFE/0xFD/0xFC` — `2/3/4`. Положительные значения
-/// из кастомных сейвов читаем как число (`0x04` — четыре). Код со старшим битом
-/// вне диапазона цифр (`0xF4`) означает двенадцать по той же формуле.
-fn equipment_count(flag: u8) -> u8 {
-    let encoded = flag | 0x80;
-    let original = 0x30u8.wrapping_sub(encoded);
-    if original.is_ascii_digit() {
-        original - b'0'
-    } else if flag & 0x80 != 0 {
-        // Код со старшим битом, но больше девяти устройств: original вывел бы
-        // токен вместо цифры, а нативный экран показывает закодированное число.
-        0u8.wrapping_sub(encoded)
-    } else {
-        flag.max(1)
     }
 }
 

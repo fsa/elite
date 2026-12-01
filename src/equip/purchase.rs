@@ -2,7 +2,8 @@
 
 use super::Shop;
 use super::items::{
-    BAY_TONS, FUEL_MAX, ITEMS, Kind, LASER_ITEMS, LASER_NAMES, MAX_ITEMS, MISSILES_MAX, MOUNTS,
+    BAY_TONS, CARGO_BAY_ITEM, FUEL_MAX, ITEMS, Kind, LASER_ITEMS, LASER_NAMES, MAX_ITEMS,
+    MISSILES_MAX, MOUNTS,
 };
 use super::layout::{OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS, OFF_MINERAL, OFF_MISSILES};
 
@@ -125,17 +126,21 @@ impl Shop {
                     self.set_toast(format!("{} already fitted", item.name));
                     return;
                 }
+                let flag = mem[self.flag_addr(CARGO_BAY_ITEM)];
                 if !self.pay(mem, price) {
                     return;
+                }
+                // Миссионная метка отсека у Кладова (`sub_6FFB`): при покупке
+                // превращается в настоящий отсек (счётчик `0xFF`, то есть один
+                // отсек), минеральная жизнь — прочь. У Mk III такая метка уже
+                // считается пределом, поэтому до оплаты дело не доходит.
+                if flag == 0x59 {
+                    mem[self.pilot() + OFF_MINERAL] = 0;
+                    mem[self.flag_addr(CARGO_BAY_ITEM)] = 0xFF;
                 }
                 // `loc_EA57`: `add a,0Fh` в PilotFreeCargo.
                 self.free_cargo = self.free_cargo.wrapping_add(BAY_TONS);
                 mem[self.pilot() + OFF_FREE_CARGO] = self.free_cargo;
-                // Миссионная метка отсека у Кладова (`sub_6FFB`): при покупке
-                // превращается в настоящий отсек, минеральная жизнь — прочь.
-                if mem[self.flag_addr(3)] == 0x59 {
-                    mem[self.pilot() + OFF_MINERAL] = 0;
-                }
                 self.mark_fitted(mem, number);
             }
             Kind::Flag => {
