@@ -17,7 +17,7 @@ const OFF_FUEL: usize = 46;
 const OFF_CARGO: usize = 23;
 /// `PilotLargeCargo` (`0xD084`): показывать `LARGE CARGO BAY`.
 const OFF_LARGE_CARGO: usize = 48;
-/// `PilotMineralLife` (`0xD087`): различает `Mineral Life` и `Mineral Jammed`.
+/// `PilotMineralLife` (`0xD087`): различает `Minerals` и `Mineral Life`.
 const OFF_MINERAL_LIFE: usize = 51;
 /// `PilotExtWeapon` (`0xD0B0`); бит 5 — беженцы/десант в трюме.
 const OFF_EXT_WEAPON: usize = 92;
@@ -251,14 +251,18 @@ fn cargo_unit(index: usize) -> &'static str {
     }
 }
 
-/// Original подменяет название `MINERALS` (`sub_5E1A`): живая минеральная
-/// жизнь печатается как `MINERAL LIFE`, погибшая — как `MINERAL JAMMED`.
+/// Original подменяет название `MINERALS` (`sub_5E1A` + `sub_D5B4`): живая
+/// минеральная жизнь печатается как `MINERAL LIFE`, во всех остальных случаях
+/// остаётся обычное `MINERALS`. Жизнь жива, когда `PilotMineralLife` не нулевой
+/// и не `0xFF`, а минералов в трюме не меньше трёх; иначе `sub_D5B4` гасит её
+/// и original печатает `MINERALS`. Значение `PilotMineralLife` — количество
+/// минералов при сборе, поэтому сравнивать его с единицей нельзя.
 fn cargo_name(index: usize, quantity: u8, mineral_life: u8) -> &'static str {
-    if index == MINERALS && quantity > 0 {
-        if mineral_life == 1 && quantity >= 3 {
+    if index == MINERALS {
+        if mineral_life != 0 && mineral_life != 0xFF && quantity >= 3 {
             "Mineral Life"
         } else {
-            "Mineral Jammed"
+            "Minerals"
         }
     } else {
         GOODS[index]

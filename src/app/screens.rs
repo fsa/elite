@@ -1429,6 +1429,7 @@ impl App<'_> {
         let in_cockpit = flight::z80_in_cockpit(&self.machine.mem);
         let in_transition = flight::z80_in_transition(&self.machine.mem);
         let info_screen = self.hdmap.active
+            || self.inventory.is_active()
             || self.status.active
             || self.sysinfo.active
             || self.market.native

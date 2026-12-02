@@ -115,13 +115,15 @@ fn passenger_row_chooses_refugees_or_descent() {
     assert!(!rows.contains(&Row::Plain("Refugees".to_string())));
 }
 
-/// `sub_5E1A` original меняет имя `MINERALS` по состоянию минеральной жизни.
+/// `sub_5E1A` original меняет имя `MINERALS` по состоянию минеральной жизни:
+/// живая жизнь даёт `Mineral Life`, иначе остаётся `Minerals`.
 #[test]
 fn mineral_cargo_name_depends_on_life_state() {
     assert_eq!(cargo_name(MINERALS, 4, 1), "Mineral Life");
-    assert_eq!(cargo_name(MINERALS, 4, 0xFF), "Mineral Jammed");
-    assert_eq!(cargo_name(MINERALS, 2, 1), "Mineral Jammed");
-    assert_eq!(cargo_name(MINERALS, 4, 0), "Mineral Jammed");
+    assert_eq!(cargo_name(MINERALS, 4, 3), "Mineral Life");
+    assert_eq!(cargo_name(MINERALS, 4, 0xFF), "Minerals");
+    assert_eq!(cargo_name(MINERALS, 2, 1), "Minerals");
+    assert_eq!(cargo_name(MINERALS, 4, 0), "Minerals");
     assert_eq!(cargo_name(0, 2, 0xFF), "Food");
 }
 

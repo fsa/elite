@@ -1068,6 +1068,36 @@ use crate::world::{
         assert!(app.hdmap.active, "F6 не открыл карту");
     }
 
+    /// Открытый в полёте инвентарь не должен закрываться автооткрытием
+    /// нативного вида на следующем кадре: `ensure_native_flight_in_space`
+    /// обязан считать его информационным экраном, иначе `open_flight`
+    /// вызывает `close_flight_overlays` и снимает инвентарь.
+    #[test]
+    fn inventory_stays_open_in_flight_across_frames() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.intro_seen = false;
+        app.machine.mem[flight::Z80_IND_DANGER] = 1;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
+        app.machine.mem[flight::Z80_JUMP_DOCKING] = 0;
+        app.machine.mem[flight::Z80_FLG_JUMP_DOCKING] = 0;
+        app.sync_state();
+
+        app.key_event(KeyCode::F1, true, false);
+        assert!(app.flight.active, "подготовка: нативный полёт не открылся");
+        app.key_event(KeyCode::F5, true, false);
+        assert!(app.inventory.is_active(), "F5 не открыл инвентарь в полёте");
+
+        app.ensure_native_flight_in_space();
+        app.sync_state();
+        assert!(
+            app.inventory.is_active(),
+            "автооткрытие полёта закрыло инвентарь"
+        );
+        assert!(!app.flight.active, "полёт открылся поверх инвентаря");
+        assert_eq!(app.game_state().screen, Screen::Inventory);
+    }
+
     /// На экране эмулятора Enter остаётся игровой клавишей: повторное
     /// нажатие не поднимает нативный инвентарь. Его открывает `F5`, а кнопка
     /// `` ` `` уходит в эмулятор и возвращает именно инвентарь обратно.
