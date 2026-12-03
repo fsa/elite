@@ -3,7 +3,7 @@
 use super::Shop;
 use super::items::{
     CARGO_BAY_ITEM, ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS,
-    TOAST_FRAMES,
+    SUPER_LASER_ITEM, SUPER_LASER_TYPE, TOAST_FRAMES, laser_name,
 };
 use super::layout::{
     KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
@@ -55,6 +55,10 @@ fn fake_kladov_mem() -> Vec<u8> {
         m[base + i * 3..base + i * 3 + 3].copy_from_slice(rec);
     }
     m[base + 1] = 0x10; // динамическая цена топлива: 1.6 CR
+    // Цена 15-го товара (`Super Laser`) в оригинале читается из ПЗУ
+    // (`loc_80B4`: `ld hl,667h`); в 48K ROM там `21 00 00` = 33000.0 CR.
+    let extra = KLADOV_SHOP.prices_high as usize;
+    m[extra..extra + 3].copy_from_slice(&[0x21, 0x00, 0x00]);
     // Данные системы (LAVE) — из hdmap-тестов.
     let gl = KLADOV_SHOP.galaxy;
     m[gl.seed..gl.seed + 6].copy_from_slice(&[0x4A, 0x5A, 0x48, 0x02, 0x53, 0xB7]);
@@ -250,6 +254,41 @@ fn cancelled_mount_charges_nothing() {
     shop.cancel_mount();
     assert!(shop.mount.is_none());
     assert_eq!(cash_of(&mem), before);
+}
+
+/// Скрытый 15-й товар `Super Laser`: оригинал принимает его на планете с
+/// `TechLvl >= 14` (`sub_D8CE`) и пишет в крепление код `0x42`, который
+/// страница капитана печатает как `SUPER LASER`. Нативный магазин показывает
+/// его последней строкой и не паникует при отображении типа.
+#[test]
+fn super_laser_is_sold_on_high_tech_planet() {
+    for tech in [14u8, 15] {
+        let (mut shop, mut mem) = opened();
+        let p = shop.pilot();
+        mem[p + OFF_TECH] = tech;
+        shop.refresh(&mem);
+        assert_eq!(
+            shop.rows,
+            (1..=SUPER_LASER_ITEM).collect::<Vec<u8>>(),
+            "tech {tech}"
+        );
+
+        let before = cash_of(&mem);
+        shop.buy_number(&mut mem, SUPER_LASER_ITEM);
+        assert!(shop.mount.is_some());
+        shop.choose_mount(&mut mem, 3); // RIGHT пуст: возврата за старый лазер нет
+        assert_eq!(mem[p + OFF_LASERS + 3], SUPER_LASER_TYPE);
+        assert_eq!(cash_of(&mem), before - 330000, "цена 33000.0 CR");
+        assert_eq!(shop.toast_text(), Some("Super laser mounted right"));
+    }
+    let (mut shop, mut mem) = opened();
+    let p = shop.pilot();
+    mem[p + OFF_TECH] = 13;
+    shop.refresh(&mem);
+    assert_eq!(shop.rows, (1..=14).collect::<Vec<u8>>());
+    shop.buy_number(&mut mem, SUPER_LASER_ITEM);
+    assert_eq!(shop.toast_text(), Some("No such item"));
+    assert_eq!(laser_name(SUPER_LASER_TYPE), "Super");
 }
 
 /// В полёте (IndDanger <> 0) экран открывается, но покупки запрещены.

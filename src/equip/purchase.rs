@@ -2,8 +2,8 @@
 
 use super::Shop;
 use super::items::{
-    BAY_TONS, CARGO_BAY_ITEM, FUEL_MAX, ITEMS, Kind, LASER_ITEMS, LASER_NAMES, MAX_ITEMS,
-    MISSILES_MAX, MOUNTS,
+    BAY_TONS, CARGO_BAY_ITEM, FUEL_MAX, ITEMS, Kind, LASER_ITEMS, MAX_ITEMS, MISSILES_MAX, MOUNTS,
+    SUPER_LASER_ITEM, SUPER_LASER_TYPE, laser_name,
 };
 use super::layout::{OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS, OFF_MINERAL, OFF_MISSILES};
 
@@ -191,13 +191,18 @@ impl Shop {
         let slot = self.pilot() + OFF_LASERS + m as usize;
         let old = mem[slot];
         mem[slot] = laser;
-        if old != 0 && (1..=4).contains(&old) {
-            let back = self.price(mem, LASER_ITEMS[old as usize]);
+        let old_item = match old {
+            1..=4 => Some(LASER_ITEMS[old as usize]),
+            SUPER_LASER_TYPE => Some(SUPER_LASER_ITEM),
+            _ => None,
+        };
+        if let Some(item) = old_item {
+            let back = self.price(mem, item);
             self.refund(mem, back);
         }
         self.set_toast(format!(
             "{} laser mounted {}",
-            LASER_NAMES[laser as usize],
+            laser_name(laser),
             MOUNTS[m as usize].to_ascii_lowercase()
         ));
         self.refresh(mem);

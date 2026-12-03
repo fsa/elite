@@ -1,7 +1,9 @@
 //! Чтение и запись состояния командира: список товаров, цены и деньги.
 
 use super::Shop;
-use super::items::{CARGO_BAY_ITEM, MAX_ITEMS, TOAST_FRAMES};
+use super::items::{
+    CARGO_BAY_ITEM, LIST_MAX, SUPER_LASER_ITEM, SUPER_LASER_TECH, TOAST_FRAMES,
+};
 use super::layout::{
     FLAG_BASE, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
     OFF_MISSILES, OFF_TECH,
@@ -24,11 +26,18 @@ impl Shop {
         }
         self.in_flight = mem[self.layout.in_danger as usize] != 0;
         // Число товаров: `tech+3`, но не больше 14 (`cp 0Ch; jr c; ld a,0Eh`).
-        let n = (self.tech as usize + 3).min(MAX_ITEMS);
+        // Скрытый 15-й товар `sub_D8CE` разрешает при `tech+1 >= 15`; здесь он
+        // показывается последней строкой, чтобы его можно было купить мышью.
+        let mut n = (self.tech as usize + 3).min(LIST_MAX);
+        if self.tech >= SUPER_LASER_TECH {
+            n = SUPER_LASER_ITEM as usize;
+        }
         self.rows = (1..=n as u8).collect();
-        for n in 1..=MAX_ITEMS as u8 {
+        for n in 1..=LIST_MAX as u8 {
             self.fitted[n as usize] = self.flag_fitted(mem, n);
         }
+        // У `Super Laser` нет флага оборудования: это лазер, а не счётчик.
+        self.fitted[SUPER_LASER_ITEM as usize] = false;
         // Вместимость трюма — прямо по `SetMaxTonnage`, то есть по счётчику
         // `PilotLargeCargo`, а не по признаку «достигнут предел»: у Cobra
         // Mk IV отсеков может быть до четырёх (20/35/50/65/80 тонн).
@@ -101,26 +110,34 @@ impl Shop {
         }
     }
 
-    /// Цена товара `number` (1..14) из таблицы, десятые.
+    /// Адрес записи цены товара `number`.
     ///
-    /// `sub_EB2F`: запись `(number-1)*3` от базы: `b0*10000 + b2*256 + b1`.
+    /// `sub_EB2F` -> `loc_80B4`: для номеров 1..14 это `prices + (number-1)*3`,
+    /// а для 15-го (`Super Laser`) оригинал выполняет `ld hl,667h` и читает
+    /// три байта из ПЗУ (в 48K ROM — `21 00 00`, то есть 33000.0 CR).
+    fn price_base(&self, number: u8) -> usize {
+        if number >= SUPER_LASER_ITEM {
+            self.layout.prices_high as usize
+        } else {
+            self.layout.prices as usize + (number as usize - 1) * 3
+        }
+    }
+
+    /// Цена товара `number` из таблицы, десятые: `b0*10000 + b2*256 + b1`.
+    ///
     /// Для FUEL средний байт — динамическая цена недостающего топлива
     /// (`byte_7060`).
     pub(super) fn price(&self, mem: &[u8], number: u8) -> u32 {
-        let base = self.layout.prices as usize + (number as usize - 1) * 3;
+        let base = self.price_base(number);
         let b0 = mem[base] as u32;
         let b1 = mem[base + 1] as u32;
         let b2 = mem[base + 2] as u32;
         b0 * 10000 + b2 * 256 + b1
     }
 
-    /// Цена для **отображения**.
+    /// Цена для **отображения** (та же запись, что и при покупке).
     pub(super) fn price_shown(&self, mem: &[u8], number: u8) -> u32 {
-        let base = self.layout.prices as usize + (number as usize - 1) * 3;
-        let b0 = mem[base] as u32;
-        let b1 = mem[base + 1] as u32;
-        let b2 = mem[base + 2] as u32;
-        b0 * 10000 + b2 * 256 + b1
+        self.price(mem, number)
     }
 
     /// Списать деньги (`sub_D3EF` + `sub_D3FD` — то же самое вычитание).

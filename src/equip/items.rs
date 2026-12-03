@@ -1,8 +1,8 @@
 //! Товары экрана закупки: список, типы, названия и константы.
 
-/// Товар списка закупки (номер 1..14).
+/// Товар списка закупки (номер 1..15).
 pub(super) struct Item {
-    /// Оригинальное название (токены `0x69..0x76`).
+    /// Оригинальное название (токены `0x69..0x76`, у 15-го — своя подпись).
     pub(super) name: &'static str,
     /// Короткая подсказка (современное дополнение к оригинальному списку).
     pub(super) desc: &'static str,
@@ -20,12 +20,17 @@ pub(super) enum Kind {
     Bay,
     /// Обычный флаг в блоке командира.
     Flag,
-    /// Лазер указанного типа (1..4) — с выбором крепления.
+    /// Лазер указанного типа (1..4 или `0x42` у Super Laser) — с выбором
+    /// крепления.
     Laser(u8),
 }
 
 /// Список товаров в порядке оригинала (как в `Cmd_4_EquipShip`).
-pub(super) const ITEMS: [Item; 14] = [
+///
+/// Последний товар — `Super Laser`: оригинал не печатает его в списке
+/// (`byte_EB5E` ограничено 14), но принимает номер 15 на планете с
+/// `TechLvl >= 14` (`sub_D8CE`) и пишет в крепление код `0x42`.
+pub(super) const ITEMS: [Item; MAX_ITEMS] = [
     Item { name: "Fuel", desc: "refill the fuel tank", kind: Kind::Fuel },
     Item { name: "Missile", desc: "one more missile (max 4)", kind: Kind::Missile },
     Item { name: "Large Cargo Bay", desc: "+15 tons of cargo space", kind: Kind::Bay },
@@ -40,7 +45,16 @@ pub(super) const ITEMS: [Item; 14] = [
     Item { name: "Galactic Hyperspace", desc: "jump to another galaxy", kind: Kind::Flag },
     Item { name: "Military Laser", desc: "powerful lasers", kind: Kind::Laser(3) },
     Item { name: "Mining Laser", desc: "lasers for asteroid mining", kind: Kind::Laser(4) },
+    Item { name: "Super Laser", desc: "the ultimate weapon", kind: Kind::Laser(SUPER_LASER_TYPE) },
 ];
+
+/// Тип лазера, который оригинал печатает как `SUPER LASER` (`sub_F07A`).
+pub(super) const SUPER_LASER_TYPE: u8 = 0x42;
+/// Номер товара `Super Laser` (скрытый 15-й пункт).
+pub(super) const SUPER_LASER_ITEM: u8 = 15;
+/// Минимальный технический уровень, на котором `sub_D8CE` разрешает товар 15:
+/// `tech+1 >= 15`, то есть `tech >= 14`.
+pub(super) const SUPER_LASER_TECH: u8 = 14;
 
 /// Номер товара «Escape Pod». Его флаг определяет цвет полос кокпита.
 #[allow(dead_code)] // используют тесты
@@ -51,17 +65,19 @@ pub(super) const MOUNTS: [&str; 4] = ["Front", "Rear", "Left", "Right"];
 /// Названия типов лазеров (0 — нет лазера).
 pub(super) const LASER_NAMES: [&str; 5] = ["-", "Pulse", "Beam", "Military", "Mining"];
 
-/// Название типа лазера из байта памяти (в повреждённом сейве может быть
-/// что угодно — не паникуем).
+/// Название типа лазера из байта памяти. `sub_F07A` печатает `SUPER LASER`
+/// для любого значения начиная с 5, включая штатный код `0x42` из товара 15.
 pub(super) fn laser_name(t: u8) -> &'static str {
-    LASER_NAMES.get(t as usize).copied().unwrap_or("?")
+    LASER_NAMES.get(t as usize).copied().unwrap_or("Super")
 }
 /// Товары-лазеры по типу лазера (1..4) — из них оригиналы возвращают цену
 /// при замене (`loc_FD87+2` = `{5, 6, 13, 14}`).
 pub(super) const LASER_ITEMS: [u8; 5] = [0, 5, 6, 13, 14];
 
-/// Максимум товаров в списке.
-pub(super) const MAX_ITEMS: usize = 14;
+/// Максимум товаров в списке вместе со скрытым `Super Laser` (номер 15).
+pub(super) const MAX_ITEMS: usize = SUPER_LASER_ITEM as usize;
+/// Ограничение обычного списка оригинала: `min(tech+3, 14)`.
+pub(super) const LIST_MAX: usize = 14;
 /// Номер товара «Large Cargo Bay» (`PilotLargeCargo`).
 pub(super) const CARGO_BAY_ITEM: u8 = 3;
 /// Полный бак (SetPilotFuel: `ld a,46h; call SetPilotFuel`).

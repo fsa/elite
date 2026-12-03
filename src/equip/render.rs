@@ -5,7 +5,7 @@ use crate::display::Frame;
 
 use super::Shop;
 use super::geometry::Geo;
-use super::items::{FUEL_MAX, ITEMS, Kind, LASER_NAMES, MISSILES_MAX, MOUNTS, laser_name};
+use super::items::{FUEL_MAX, ITEMS, Kind, MISSILES_MAX, MOUNTS, laser_name};
 
 // ————— Цвета HD-слоя (непрозрачные, `0xFFRRGGBB`) —————
 // Палитра общая с экранами статуса, планеты и цен: чёрный фон, белая рамка,
@@ -283,7 +283,7 @@ impl Shop {
         let Kind::Laser(laser) = ITEMS[(number - 1) as usize].kind else {
             return;
         };
-        let title = format!("Mount {} laser where?", LASER_NAMES[laser as usize]);
+        let title = format!("Mount {} laser where?", laser_name(laser));
         let mw = (44 * ch).max(0) as usize;
         let opt_h = (line + 4 * ts as i32).max(1);
         let mh = (2 * line + 4 * opt_h + line + 4 * ts as i32) as usize;

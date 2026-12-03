@@ -32,6 +32,10 @@ pub struct ShopLayout {
     pub pilot: u16,
     /// База таблицы цен (14 записей по 3 байта).
     pub prices: u16,
+    /// Адрес цены для номеров >= 15 (`loc_80B4`: `ld hl,667h`). Оригинал
+    /// читает три байта прямо из ПЗУ; в стандартном 48K ROM это `21 00 00`,
+    /// то есть 33000.0 CR.
+    pub prices_high: u16,
     /// `IndDanger`: <>0 — в полёте, покупки запрещены.
     pub in_danger: u16,
     /// Производная переменная `Fuel = 2*fuel + fuel/4` (дальность прыжка).
@@ -44,6 +48,7 @@ pub struct ShopLayout {
 pub const KLADOV_SHOP: ShopLayout = ShopLayout {
     pilot: 0xD054,
     prices: 0x705F,
+    prices_high: 0x0667,
     in_danger: 0x7104,
     fuel_derived: 0x70EC,
     galaxy: galaxy::KLADOV_GALAXY,
