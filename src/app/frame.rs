@@ -306,7 +306,7 @@ impl App<'_> {
         // этом кадре (после предыдущего `run_frames`). Сеанс нужно открыть до
         // `maybe_enter_native_station()`, иначе вход в нативную станцию вызовет
         // `close_all_native()` и снимет только что показанный экран.
-        if self.mission_session.is_none() && self.mission3_session.is_none() {
+        if self.market_mission.is_none() && self.mission3_session.is_none() {
             if let Some(message) = self.poll_z80_mission3_message() {
                 self.start_z80_mission3_session(message);
             }
@@ -380,11 +380,11 @@ impl App<'_> {
             let ran = self.step_mission3_session(z80_frames);
             emulator_ran = ran;
             self.play_frame_audio(ran);
-        } else if self.mission_session.is_some() {
-            // Страница commander на несколько кадров отдаёт Z80 клавишу `2`/`3`.
+        } else if self.market_mission.is_some() {
+            // Нативный рынок на несколько кадров отдаёт Z80 клавишу `2`/`3`.
             // Пока original показывает запрос миссии, эмулятор снова стоит:
             // ответ `Y/N` приходит из нативного диалога.
-            let ran = self.step_mission_session(z80_frames);
+            let ran = self.step_market_mission(z80_frames);
             emulator_ran = ran;
             self.play_frame_audio(ran);
         } else if self.station_native {
@@ -583,7 +583,7 @@ impl App<'_> {
 
         // Original может сам дойти до диалога 3-й миссии во время стыковки или
         // прыжка. Сеанс должен появиться до возможной заморозки на станции.
-        if self.mission_session.is_none() && self.mission3_session.is_none() {
+        if self.market_mission.is_none() && self.mission3_session.is_none() {
             if let Some(message) = self.poll_z80_mission3_message() {
                 self.start_z80_mission3_session(message);
             }

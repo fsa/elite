@@ -188,13 +188,6 @@ impl App<'_> {
                     self.open_status();
                 }
             }
-            // `Y` на странице commander — единственный вход в миссию: original
-            // получит `2` для выдачи или `3` для высадки беженцев.
-            KeyCode::KeyY if self.status.active => {
-                if let Some(action) = self.mission_action() {
-                    self.start_mission_session(action);
-                }
-            }
             KeyCode::Enter if !self.hdmap.active && !self.shop.active => {
                 if !self.inventory.is_active() {
                     self.open_inventory();
@@ -845,7 +838,7 @@ impl App<'_> {
             return;
         }
         // Пока Z80 исполняет миссионные проверки, нативные экраны не переключаются.
-        if self.mission_session.is_some() || self.mission3_session.is_some() {
+        if self.market_mission.is_some() || self.mission3_session.is_some() {
             return;
         }
 
@@ -1043,6 +1036,9 @@ impl App<'_> {
                     || flight::z80_is_docked(&self.machine.mem);
                 if delta != 0 {
                     self.market.move_selection(delta);
+                } else if self.station_native && self.start_market_mission(buy) {
+                    // Original получит `2`/`3` и сам решит, выдаётся ли миссия.
+                    // Если её нет, сеанс отменится и сделку применим нативно.
                 } else if buy {
                     self.market.buy(&mut self.machine.mem, docked);
                 } else {

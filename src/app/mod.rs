@@ -93,31 +93,34 @@ enum StationNativePending {
     Screen,
 }
 
-/// Фаза короткого сеанса, в котором страница commander переносит триггер
-/// миссии: original получает клавишу `2`/`3`, а текст показывает натив.
+/// Фаза короткого сеанса, в котором нативный рынок даёт оригиналу выполнить
+/// миссионные проверки клавишами `2`/`3`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MissionSessionStep {
+enum MarketMissionStep {
     /// Отправить `2`/`3` в матрицу Z80.
     Press,
-    /// Дождаться сообщения original и показать нативный диалог.
-    ShowMessage,
-    /// Диалог ждёт ответа `Y/N`.
+    /// Ждать, пока original дойдёт до запроса `Y/N` (`sub_E1F7`).
+    WaitPrompt,
+    /// Запрос начался: Z80 стоит в цикле ожидания, показан нативный диалог.
     Prompt,
-    /// Ответ принят: передать его original и применить посадку/отказ.
+    /// Ответ принят в диалоге: отдать original `Y`/`N` на следующем кадре.
     Answer,
-    /// Окно благодарности закрыто: завершить сдачу.
-    DismissMessage,
+    /// Original показал синее сообщение сдачи и ждёт клавишу.
+    Thanks,
+    /// Окно благодарности закрыто: отдать original `Enter`.
+    AnswerThanks,
+    /// Ждать выхода original в инвентарь (`WhatOnScreen = 0x0C`).
+    WaitInventory,
 }
 
-/// Сеанс выдачи/сдачи первой миссии, начатый с нативной страницы commander.
+/// Сеанс выдачи/сдачи первой миссии из нативного рынка.
 #[derive(Clone, Copy)]
-struct MissionSession {
-    step: MissionSessionStep,
-    action: crate::status::MissionAction,
+struct MarketMission {
+    buy: bool,
+    step: MarketMissionStep,
     /// Ответ нативного диалога: `true` — `Y`.
     accept: bool,
-    /// Original сам дошёл до сообщения сдачи: нужно закрыть его цикл клавишей.
-    original_thanks: bool,
+    frames: u16,
 }
 
 /// Нативный диалог `Y/N`, показанный поверх оригинального экрана миссии.
@@ -281,8 +284,8 @@ struct App<'a> {
     /// После кадра эмулятора открыть нативный экран цен: сначала игра
     /// должна обработать `K` и перейти в режим рынка.
     pending_market: bool,
-    /// Идёт короткий сеанс миссионных проверок original со страницы commander.
-    mission_session: Option<MissionSession>,
+    /// Идёт короткий сеанс миссионных проверок original из нативного рынка.
+    market_mission: Option<MarketMission>,
     /// Нативный диалог `Y/N` поверх экрана миссии Z80.
     mission_prompt: Option<MissionPrompt>,
     /// Сообщение об успешной сдаче первой миссии (синее окно original).
@@ -449,7 +452,7 @@ impl<'a> App<'a> {
             loading,
             market: market::Market::new(),
             pending_market: false,
-            mission_session: None,
+            market_mission: None,
             mission_prompt: None,
             mission_complete_prompt: None,
             mission3_session: None,

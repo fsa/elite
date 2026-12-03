@@ -42,6 +42,9 @@ use crate::world::{
         load_kladov_image(&mut m);
         set_kladov_cpu(&mut m);
         native::install_save(&mut m, native::KLADOV_SAVE);
+        // Как и `boot::machine`, наблюдаем номер сообщения `sub_D162`: по нему
+        // различаются диалоги миссий.
+        native::install_mission_message(&mut m);
         m
     }
 
@@ -4964,33 +4967,44 @@ use crate::world::{
         mem[flight::Z80_IND_DANGER] = 0;
         mem[0xD062] = 0; // ранг ниже морской пехоты: беженцы, не десант
         mem[0xD063] = 1;
-        mem[0xD065] = 1; // вторая галактика: original сам не предложил бы миссию
-        mem[0xD081] = 1;
+        mem[0xD065] = 0;
+        mem[0xD081] = 1; // `loc_DE6F`: миссия ждёт предложения в зоне боёв
         mem[0xD08F] = 0x02;
         mem[0xD0B0] = 0x01;
         mem[0xD06B] = 7; // груз ещё можно продать до посадки беженцев
+        mem[0xD097] = 0x40;
+        mem[0xD099] = 0;
+        mem[0xD09A] = 0;
         app.machine.invalidate_game_snapshot();
     }
 
-    /// `Y` на странице commander отправляет original клавишу `2`, показывает
-    /// нативный запрос и после согласия сажает беженцев в трюм.
+    /// Открыть нативный рынок и дождаться, пока станция перейдёт под его
+    /// управление: только тогда сделка может отдать original клавишу `2`/`3`.
+    fn open_native_market(app: &mut App<'_>) {
+        app.key_event(KeyCode::F8, true, false);
+        app.machine.run_frame();
+        app.finish_pending_station_native();
+        assert!(app.market.native, "рынок не открылся");
+    }
+
+    /// Покупка на рынке отправляет original клавишу `2`; original сам
+    /// показывает вопрос, нативный слой рисует `Y/N` поверх рынка.
     #[test]
-    fn commander_y_accepts_first_mission() {
+    fn market_buy_accepts_first_mission() {
         let opts = test_options();
         let mut app = App::new(docked_machine(), &opts);
         prepare_nova_trigger(&mut app);
-        app.open_status();
-        assert!(app.status.active, "страница commander не открылась");
+        open_native_market(&mut app);
         assert_eq!(
             app.mission_action(),
             Some(crate::status::MissionAction::Offer)
         );
         assert_eq!(app.machine.mem[0xD06B], 7, "трюм заблокирован до согласия");
 
-        app.key_event(KeyCode::KeyY, true, false);
-        assert!(app.mission_session.is_some(), "сеанс миссии не начался");
-        for _ in 0..10 {
-            app.step_mission_session(1);
+        app.key_event(KeyCode::ArrowRight, true, false);
+        assert!(app.market_mission.is_some(), "сеанс миссии не начался");
+        for _ in 0..40 {
+            app.step_market_mission(1);
             if app.mission_prompt.is_some() {
                 break;
             }
@@ -4998,94 +5012,42 @@ use crate::world::{
         let prompt = app.mission_prompt.expect("нативный запрос миссии не показан");
         assert!(prompt.accept, "по умолчанию выбрано Y");
         assert!(!prompt.marines, "ранг 0 предлагает беженцев");
+        assert!(app.market.native, "нативный рынок закрылся под диалогом");
 
         app.key_event(KeyCode::Enter, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
-            if app.mission_session.is_none() {
+        for _ in 0..40 {
+            app.step_market_mission(1);
+            if app.market_mission.is_none() {
                 break;
             }
         }
-        assert!(app.mission_session.is_none(), "сеанс миссии не завершился");
+        assert!(app.market_mission.is_none(), "сеанс миссии не завершился");
         assert!(app.mission_prompt.is_none(), "диалог не закрылся");
-        assert!(app.status.active, "нужно вернуться на страницу commander");
+        app.sync_state();
+        assert_eq!(app.game_state().screen, Screen::Inventory);
+        assert!(
+            app.inventory.is_active(),
+            "нативный инвентарь не открылся после миссии"
+        );
         assert_ne!(
             app.machine.mem[0xD0B0] & 0x20,
             0,
-            "беженцы не посажены после согласия"
+            "original не поставил бит 5 при согласии"
         );
         assert_eq!(app.machine.mem[0xD06B], 0, "трюм не очищен при посадке");
-        assert_eq!(app.machine.mem[0xD081], 1, "красный кокпит снят слишком рано");
-        assert_eq!(
-            app.mission_action(),
-            None,
-            "сдача не должна предлагаться без следующего прыжка"
-        );
     }
 
-    /// После посадки и следующего прыжка сдача предлагается на commander даже
-    /// если original переписал свои флаги: признак прыжка хранится в компоненте.
+    /// Отказ в диалоге не занимает трюм и возвращает в инвентарь.
     #[test]
-    fn delivered_refugees_are_announced_after_jump() {
+    fn market_buy_refuses_first_mission() {
         let opts = test_options();
         let mut app = App::new(docked_machine(), &opts);
         prepare_nova_trigger(&mut app);
-        app.open_status();
+        open_native_market(&mut app);
 
-        app.key_event(KeyCode::KeyY, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
-            if app.mission_prompt.is_some() {
-                break;
-            }
-        }
-        app.key_event(KeyCode::Enter, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
-            if app.mission_session.is_none() {
-                break;
-            }
-        }
-        assert_eq!(
-            app.mission_action(),
-            None,
-            "сдача предложена до прыжка"
-        );
-
-        app.machine.mem[flight::Z80_JUMP_COUNTDOWN] = 0x15;
-        app.track_jump_countdown();
-        // Original мог сбросить войну или снова поднять `PilotMission1`:
-        // нативный сеанс всё равно должен помнить, что пассажиры перевезены.
-        app.machine.mem[0xD08F] = 0x01;
-        app.machine.mem[0xD081] = 1;
-        app.machine.invalidate_game_snapshot();
-        assert_eq!(
-            app.mission_action(),
-            Some(crate::status::MissionAction::Unload),
-            "доставленные пассажиры не предложены на commander"
-        );
-        let notices = app.mission_notices();
-        assert_eq!(
-            notices,
-            vec![crate::status::MissionNotice::unload()],
-            "на commander нет синего сообщения о сдаче"
-        );
-        assert_eq!(notices[0].title, "The Sun Is Going Nova!");
-        assert_ne!(notices[0].color, 0xFFD7_0000, "сообщение не синее");
-    }
-
-    /// Отказ в диалоге снимает миссию, но оставляет маркер выдачи, чтобы она
-    /// не предлагалась повторно.
-    #[test]
-    fn commander_y_refuses_first_mission() {
-        let opts = test_options();
-        let mut app = App::new(docked_machine(), &opts);
-        prepare_nova_trigger(&mut app);
-        app.open_status();
-
-        app.key_event(KeyCode::KeyY, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
+        app.key_event(KeyCode::ArrowRight, true, false);
+        for _ in 0..40 {
+            app.step_market_mission(1);
             if app.mission_prompt.is_some() {
                 break;
             }
@@ -5097,101 +5059,89 @@ use crate::world::{
             "стрелка не переключила выбор на N"
         );
         app.key_event(KeyCode::Enter, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
-            if app.mission_session.is_none() {
+        for _ in 0..40 {
+            app.step_market_mission(1);
+            if app.market_mission.is_none() {
                 break;
             }
         }
-        assert!(app.mission_session.is_none(), "сеанс миссии не завершился");
+        assert!(app.market_mission.is_none(), "сеанс миссии не завершился");
         assert_eq!(
             app.machine.mem[0xD0B0] & 0x20,
             0,
             "original занял трюм после отказа"
         );
-        assert_eq!(app.machine.mem[0xD081], 0, "миссия осталась активной");
-        assert_ne!(app.machine.mem[0xD0B0] & 0x01, 0, "маркер выдачи потерян");
+        assert_eq!(app.machine.mem[0xD06B], 7, "груз пропал после отказа");
     }
 
-    /// `Y` с доставленными пассажирами отправляет original клавишу `3` и
-    /// показывает синее окно благодарности.
+    /// Продажа на рынке отправляет original клавишу `3`; original сам снимает
+    /// пассажиров, печатает благодарность и вызывает `SetMaxTonnage`.
     #[test]
-    fn commander_y_unloads_delivered_refugees() {
+    fn market_sell_completes_first_mission() {
         let opts = test_options();
         let mut app = App::new(docked_machine(), &opts);
         prepare_nova_trigger(&mut app);
         // Следующий прыжок снял `PilotMission1`, но пассажиры ещё в трюме.
         app.machine.mem[0xD081] = 0;
         app.machine.mem[0xD0B0] = 0x21;
+        // Вне зоны активных боёв `sub_7FA1` разрешает сдачу беженцев.
+        app.machine.mem[0xD097] = 0;
         app.machine.invalidate_game_snapshot();
-        app.open_status();
+        open_native_market(&mut app);
         assert_eq!(
             app.mission_action(),
             Some(crate::status::MissionAction::Unload)
         );
 
-        app.key_event(KeyCode::KeyY, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
+        app.key_event(KeyCode::ArrowLeft, true, false);
+        assert!(app.market_mission.is_some(), "сеанс сдачи не начался");
+        for _ in 0..320 {
+            app.step_market_mission(1);
             if app.mission_complete_prompt.is_some() {
                 break;
             }
         }
-        assert!(app.mission_complete_prompt.is_some(), "окно благодарности не показано");
+        assert!(
+            app.mission_complete_prompt.is_some(),
+            "окно благодарности не показано"
+        );
 
         app.key_event(KeyCode::Enter, true, false);
-        for _ in 0..10 {
-            app.step_mission_session(1);
-            if app.mission_session.is_none() {
+        for _ in 0..300 {
+            app.step_market_mission(1);
+            if app.market_mission.is_none() {
                 break;
             }
         }
-        assert!(app.mission_session.is_none(), "сеанс сдачи не завершился");
+        assert!(app.market_mission.is_none(), "сеанс сдачи не завершился");
         assert!(app.mission_complete_prompt.is_none(), "окно не закрылось");
-        assert!(app.status.active, "нужно вернуться на страницу commander");
+        app.sync_state();
+        assert_eq!(app.game_state().screen, Screen::Inventory);
         assert_eq!(app.machine.mem[0xD081], 0, "признак миссии не снят");
         assert_eq!(app.machine.mem[0xD0B0] & 0x20, 0, "пассажиры остались в трюме");
         assert_ne!(app.machine.mem[0xD0B0] & 0x01, 0, "маркер миссии потерян");
         assert_eq!(app.machine.mem[0xD07A], 100, "камни не начислены");
+        assert_ne!(
+            app.machine.mem[0xD07C], 0,
+            "original не восстановил свободный трюм"
+        );
     }
 
-    /// Маркет не блокируется: до согласия игрок спокойно открывает цены и
-    /// продаёт товар, а диалог миссии ждёт его на странице captain.
+    /// Обычная сделка без миссии не запускает сеанс: рынок остаётся рабочим.
     #[test]
-    fn market_stays_usable_before_refugee_boarding() {
+    fn market_trade_without_mission_stays_native() {
         let opts = test_options();
         let mut app = App::new(docked_machine(), &opts);
         prepare_nova_trigger(&mut app);
+        app.machine.mem[0xD081] = 0;
+        app.machine.mem[0xD0B0] = 0;
+        app.machine.invalidate_game_snapshot();
+        open_native_market(&mut app);
+        assert_eq!(app.mission_action(), None);
 
-        app.key_event(KeyCode::F8, true, false);
-        app.machine.run_frame();
-        app.finish_pending_station_native();
-        assert!(app.market.native, "рынок не открылся");
-        assert!(app.mission_session.is_none(), "сеанс начался из рынка");
+        app.key_event(KeyCode::ArrowRight, true, false);
+        assert!(app.market_mission.is_none(), "сеанс миссии начался без миссии");
         assert!(app.mission_prompt.is_none(), "рынок показал запрос миссии");
-        assert!(
-            app.mission_complete_prompt.is_none(),
-            "рынок показал окно сдачи"
-        );
-        for _ in 0..10 {
-            app.machine.run_frame();
-        }
-        assert!(app.mission_prompt.is_none(), "запрос появился позже");
-        app.sync_state();
-        assert_eq!(app.game_state().screen, Screen::Market);
-
-        // `Y` вне страницы commander не запускает задание.
-        app.key_event(KeyCode::KeyY, true, false);
-        assert!(app.mission_session.is_none(), "`Y` сработал не на commander");
-        assert_eq!(app.machine.mem[0xD06B], 7, "груз пропал до согласия");
-
-        // После закрытия рынка миссия по-прежнему ждёт на captain-экране.
-        app.close_market();
-        app.open_status();
-        assert_eq!(
-            app.mission_action(),
-            Some(crate::status::MissionAction::Offer)
-        );
     }
 
     /// Таблица миссий не перехватывает `2` в эмуляторе станции.
@@ -5205,7 +5155,7 @@ use crate::world::{
         assert!(app.station_emulator, "эмулятор станции не включён");
         app.machine.run_frame();
         app.key_event(KeyCode::Digit2, true, false);
-        assert!(app.mission_session.is_none(), "`2` запустило сеанс миссии");
+        assert!(app.market_mission.is_none(), "`2` запустило сеанс миссии");
         assert!(app.mission_prompt.is_none(), "`2` показало диалог миссии");
     }
 
@@ -5234,7 +5184,9 @@ use crate::world::{
         prepare_nova_trigger(&mut app);
         app.machine.mem[0x5820] = 0x0F;
         app.machine.mem[0xD081] = 0;
-        app.machine.mem[0xD0B0] = 0x21;
+        // `Cmd_3_SellProducrs` уже сняла бит 5 перед печатью благодарности.
+        app.machine.mem[0xD0B0] = 0x01;
+        app.machine.last_message_token = 0x0F;
         app.machine.cpu.pc = 0xE1FD;
         app.machine.mem[0xFC0D] = 0xFF;
         app.machine.cpu.sp = 0xFFF0;

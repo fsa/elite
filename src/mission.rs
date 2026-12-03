@@ -2,12 +2,13 @@
 //!
 //! Единое место, где по состоянию original определяется:
 //! - активна ли первая миссия Nova (красный кокпит);
-//! - какое действие доступно на странице commander по `Y`;
+//! - какое действие доступно на рынке: взять миссию покупкой или сдать её
+//!   продажей;
 //! - какое сообщение original уже показывает в своём цикле ожидания клавиши.
 //!
 //! Нативный слой не разбирает адреса и биты сам: он спрашивает компонент и
-//! показывает полученное [`MissionMessage`]. Маркет в миссиях не участвует:
-//! переход в задание идёт только через страницу commander.
+//! показывает полученное [`MissionMessage`]. Сами проверки и записи флагов
+//! остаются в original: рынок лишь передаёт ему клавишу `2`/`3`.
 
 use crate::state::MissionInfo;
 
@@ -17,27 +18,12 @@ const EXT_ISSUED: u8 = 0x01;
 /// `PilotExtWeapon`: бит 7 — выдан ECM Jammer 3-й миссии, бит 3 — миссия сдана.
 const EXT_MISSION3_JAMMER: u8 = 0x80;
 const EXT_MISSION3_DONE: u8 = 0x08;
-/// `JumpCountdown`: original обнуляет `PilotMission1` в начале гиперпрыжка.
-/// Нативный слой запоминает прыжок после посадки, чтобы сдача предлагалась
-/// даже если живые флаги original уже изменились по другой ветке.
-const JUMP_COUNTDOWN: usize = 0xDBA1;
-
 /// Атрибут заливки `sub_D162`: `0x0F` — белый по синему, `0x17` — белый по
 /// красному, `0x1F` — белый по фиолетовому (вопрос 3-й миссии).
 const Z80_MESSAGE_ATTR: usize = 0x5820;
 const ATTR_OFFER3: u8 = 0x1F;
 const ATTR_BRIEF3: u8 = 0x17;
 const ATTR_THANKS: u8 = 0x0F;
-
-/// Живой блок командира (`PilotName = 0xD054`) и смещения внутри него.
-const PILOT: usize = 0xD054;
-const CARGO_OFF: usize = 0x17;
-const GEM_STONES_OFF: usize = 0x26;
-const MINERAL_LIFE_OFF: usize = 0x32;
-/// `PilotMission1` и его рантайм-признак в полёте.
-const PILOT_MISSION1: usize = 0xD081;
-const PILOT_MISSION1_IN_FLIGHT: usize = 0xD0BA;
-const EXT_WEAPON_ADDR: usize = 0xD0B0;
 
 /// PC цикла `ld a,(PressKeyPrnSymbol)` в `sub_E1F7`.
 const WAIT_PC_START: u16 = 0xE1FD;
@@ -59,6 +45,10 @@ const MISSION3_OFFER_CALLER: u16 = 0xD12F;
 const MSG_MISSION3_OFFER: u8 = 0x58;
 const MSG_MISSION3_BRIEF: u8 = 0x59;
 const MSG_MISSION3_DONE: u8 = 0x0A;
+/// `sub_D148` с `de = 0x0F0F`: синяя благодарность за первую миссию.
+/// `Cmd_3_SellProducrs` к этому моменту уже сняла бит 5, поэтому сообщение
+/// нельзя распознавать по флагу трюма.
+const MSG_MISSION1_THANKS: u8 = 0x0F;
 
 /// Сообщение миссии, которое должен показать нативный слой.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,10 +79,6 @@ pub struct Missions {
     /// original гасит `PilotMission1` перед тоннелем, но красный кокпит должен
     /// дожить до конца перехода.
     nova_latch: bool,
-    /// Пассажиры посажены с commander, но ещё не перевезены.
-    boarding_done: bool,
-    /// После посадки был гиперпрыжок: сдача доступна на следующей станции.
-    delivery_ready: bool,
     /// Три диалога 3-й миссии original повторяет в цикле ожидания, пока не
     /// получит клавишу: показываем каждый только один раз.
     mission3_offer_announced: bool,
@@ -104,9 +90,6 @@ impl Missions {
     /// Обновить снимок. Вызывается вместе с обновлением [`GameState`](crate::state::GameState).
     pub fn update(&mut self, mem: &[u8]) {
         self.info = MissionInfo::from_memory(mem);
-        if self.boarding_done && mem.get(JUMP_COUNTDOWN).copied().unwrap_or(0) > 0 {
-            self.delivery_ready = true;
-        }
         self.offer_available = self.offer_available();
         if !self.offer_available {
             self.offer_announced = false;
@@ -133,18 +116,6 @@ impl Missions {
         self.nova_latch || self.info.mission1_active()
     }
 
-    /// Запомнить гиперпрыжок после посадки пассажиров.
-    ///
-    /// `PilotMission1` сбрасывается original в начале прыжка, но его живые
-    /// флаги к моменту стыковки могут измениться по другой ветке. Признак
-    /// прыжка хранится в компоненте, чтобы сдача предлагалась на следующей
-    /// станции независимо от этих изменений.
-    pub fn note_jump(&mut self) {
-        if self.boarding_done {
-            self.delivery_ready = true;
-        }
-    }
-
     /// Задержать красный цвет до конца перехода.
     ///
     /// Проверку флагов делают вызывающие: к моменту тоннеля original уже мог
@@ -166,65 +137,6 @@ impl Missions {
     /// Ветка original: беженцы (`PilotRating2 < 0x84`) или десант.
     pub fn marines(&self) -> bool {
         self.info.rating2 >= 0x84
-    }
-
-    /// Посадить пассажиров после согласия на странице commander.
-    ///
-    /// Это в точности работа `sub_E6D6`: cleared-трюм и бит 5
-    /// `PilotExtWeapon`. Original сам делает её при согласии в маркете, но
-    /// теперь предложение приходит после посадки, когда `PilotMission1` уже
-    /// выставлен и `GoMission1` не сработает.
-    pub fn board_refugees(&mut self, mem: &mut [u8]) {
-        let from = PILOT + CARGO_OFF;
-        if let Some(cargo) = mem.get_mut(from..from + 18) {
-            for cell in cargo.iter_mut() {
-                *cell = 0;
-            }
-        }
-        if let Some(ext) = mem.get_mut(EXT_WEAPON_ADDR) {
-            *ext |= EXT_REFUGEES;
-        }
-        self.boarding_done = true;
-        self.delivery_ready = false;
-        self.update(mem);
-    }
-
-    /// Отказ от миссии: снять активный флаг, но сохранить маркер выдачи.
-    pub fn decline_offer(&mut self, mem: &mut [u8]) {
-        for addr in [PILOT_MISSION1, PILOT_MISSION1_IN_FLIGHT] {
-            if let Some(cell) = mem.get_mut(addr) {
-                *cell = 0;
-            }
-        }
-        self.boarding_done = false;
-        self.delivery_ready = false;
-        self.update(mem);
-    }
-
-    /// Сдача пассажиров: записи `Cmd_3_SellProducrs` после `sub_7FA1`.
-    ///
-    /// Применяется нативно даже если original не дошёл до своей ветки: он
-    /// требует `PilotMission1 == 0` и нахождения вне зоны боёв, а предложение
-    /// теперь приходит со страницы commander.
-    pub fn complete_delivery(&mut self, mem: &mut [u8]) {
-        for addr in [
-            PILOT_MISSION1,
-            PILOT_MISSION1_IN_FLIGHT,
-            PILOT + MINERAL_LIFE_OFF,
-        ] {
-            if let Some(cell) = mem.get_mut(addr) {
-                *cell = 0;
-            }
-        }
-        if let Some(ext) = mem.get_mut(EXT_WEAPON_ADDR) {
-            *ext = (*ext | EXT_ISSUED) & !EXT_REFUGEES;
-        }
-        if let Some(gems) = mem.get_mut(PILOT + GEM_STONES_OFF) {
-            *gems = 100;
-        }
-        self.boarding_done = false;
-        self.delivery_ready = false;
-        self.update(mem);
     }
 
     /// Наблюдать за original, когда он сам ждёт клавишу в цикле `sub_E1F7`.
@@ -285,9 +197,9 @@ impl Missions {
                 self.pending = Some(MissionMessage::Mission3Complete);
             }
             THANKS_CALLER
-                if attr == ATTR_THANKS
-                    && self.info.ext_weapon & (EXT_REFUGEES | EXT_ISSUED)
-                        == EXT_REFUGEES | EXT_ISSUED
+                if message_token == MSG_MISSION1_THANKS
+                    && attr == ATTR_THANKS
+                    && self.info.ext_weapon & EXT_ISSUED != 0
                     && !self.thanks_announced =>
             {
                 self.thanks_announced = true;
@@ -329,27 +241,24 @@ impl Missions {
         }
     }
 
-    /// Пассажиры доставлены: в трюме ещё сидят беженцы, а прыжок после посадки
-    /// уже был. Original снимает `PilotMission1` в начале прыжка, но его живые
-    /// флаги мог изменить и сам original, поэтому прыжок дополнительно запоминается
-    /// в компоненте. Старые сеймы без нашего сеанса распознаются по снятому
-    /// `PilotMission1` и активной войне, как в `sub_7FA1`.
+    /// Пассажиры доставлены: в трюме ещё сидят беженцы, а `PilotMission1`
+    /// original уже снял в начале прыжка. Сдача распознаётся по битам
+    /// `PilotExtWeapon` и активной войне, как в `sub_7FA1`.
     pub fn thanks_available(&self) -> bool {
         if self.info.ext_weapon & (EXT_REFUGEES | EXT_ISSUED) != EXT_REFUGEES | EXT_ISSUED
             || self.marines()
         {
             return false;
         }
-        self.delivery_ready
-            || (self.info.mission1 == 0 && self.info.targon_war >= 2)
+        self.info.mission1 == 0 && self.info.targon_war >= 2
     }
 
     /// Триггер Nova уже сработал при гиперпрыжке, но пассажиры ещё не взяты.
     ///
     /// Original ставит `PilotMission1` и маркер выдачи молча: сообщение
-    /// переносится на страницу commander после приземления. Трюм остаётся
-    /// свободным, поэтому игрок спокойно продаёт товар перед посадкой
-    /// беженцев — как в оригинале.
+    /// показывается на рынке после приземления. Трюм остаётся свободным,
+    /// поэтому игрок спокойно продаёт товар перед посадкой беженцев — как в
+    /// оригинале.
     pub fn offer_available(&self) -> bool {
         self.info.mission1 != 0
             && self.info.ext_weapon & EXT_ISSUED != 0
@@ -376,7 +285,7 @@ mod tests {
         let mut memory = mem();
         memory[0xD081] = 1;
         memory[0xD0B0] = EXT_ISSUED;
-        memory[PILOT + CARGO_OFF] = 7;
+        memory[0xD06B] = 7;
         memory
     }
 
@@ -389,69 +298,10 @@ mod tests {
         assert!(!m.thanks_available());
         assert!(m.nova_active(), "кокпит должен остаться красным");
         assert_eq!(
-            memory[PILOT + CARGO_OFF],
+            memory[0xD06B],
             7,
             "до согласия трюм должен оставаться свободным для торговли"
         );
-    }
-
-    #[test]
-    fn boarding_keeps_mission_active_until_next_jump() {
-        let mut m = Missions::default();
-        let mut memory = triggered();
-        m.update(&memory);
-        m.board_refugees(&mut memory);
-        m.update(&memory);
-        assert!(!m.offer_available(), "посадка предложена повторно");
-        assert!(
-            !m.thanks_available(),
-            "сдача не должна предлагаться без следующего прыжка"
-        );
-        assert!(m.nova_active(), "красный кокпит жив до сдачи");
-        assert_eq!(memory[EXT_WEAPON_ADDR] & EXT_REFUGEES, EXT_REFUGEES);
-        assert_eq!(memory[PILOT + CARGO_OFF], 0, "трюм не очищен при посадке");
-    }
-
-    #[test]
-    fn delivered_refugees_are_offered_for_unload() {
-        let mut m = Missions::default();
-        let mut memory = triggered();
-        m.update(&memory);
-        m.board_refugees(&mut memory);
-        memory[0xD081] = 0;
-        m.update(&memory);
-        assert!(m.thanks_available(), "доставленных пассажиров нужно сдать");
-        assert!(!m.offer_available());
-    }
-
-    #[test]
-    fn decline_removes_offer_but_keeps_issued_marker() {
-        let mut m = Missions::default();
-        let mut memory = triggered();
-        m.update(&memory);
-        m.decline_offer(&mut memory);
-        m.update(&memory);
-        assert!(!m.nova_active(), "после отказа кокпит не должен быть красным");
-        assert!(!m.offer_available(), "миссия предложена после отказа");
-        assert_eq!(memory[EXT_WEAPON_ADDR] & EXT_ISSUED, EXT_ISSUED);
-        assert_eq!(memory[EXT_WEAPON_ADDR] & EXT_REFUGEES, 0);
-    }
-
-    #[test]
-    fn delivery_clears_passengers_and_pays_gems() {
-        let mut m = Missions::default();
-        let mut memory = triggered();
-        m.update(&memory);
-        m.board_refugees(&mut memory);
-        memory[0xD081] = 0;
-        m.update(&memory);
-        m.complete_delivery(&mut memory);
-        m.update(&memory);
-        assert_eq!(memory[EXT_WEAPON_ADDR] & EXT_REFUGEES, 0, "пассажиры остались");
-        assert_eq!(memory[PILOT + GEM_STONES_OFF], 100, "камни не начислены");
-        assert_eq!(memory[PILOT + MINERAL_LIFE_OFF], 0);
-        assert!(!m.nova_active());
-        assert!(!m.thanks_available());
     }
 
     #[test]
@@ -461,9 +311,9 @@ mod tests {
         memory[0xD062] = 0x84;
         m.update(&memory);
         assert!(m.marines());
-        assert!(m.offer_available(), "десант тоже предлагается на captain");
-        m.board_refugees(&mut memory);
+        assert!(m.offer_available(), "десант тоже предлагается на рынке");
         memory[0xD081] = 0;
+        memory[0xD0B0] = EXT_REFUGEES | EXT_ISSUED;
         m.update(&memory);
         assert!(
             !m.thanks_available(),
