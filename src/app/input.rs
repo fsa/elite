@@ -652,6 +652,10 @@ impl App<'_> {
     }
 
     /// Обработать событие клавиши (по физической позиции, раскладка не важна).
+    ///
+    /// Сначала идут системные команды и модальные перехватчики, затем —
+    /// обработчики конкретных экранов. Каждый крупный режим вынесен в
+    /// отдельный метод `handle_*`, возвращающий `true`, если клавиша поглощена.
     pub(super) fn key_event(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
         if let Some((row, bit)) = matrix_pos(code) {
             self.matrix[row][bit as usize] = pressed;
@@ -680,85 +684,129 @@ impl App<'_> {
         if !pressed {
             return;
         }
-        // Alt+Enter — переключение полноэкранного режима во всех режимах.
-        // F11 в игре не используется и в эмулятор не уходит.
-        if code == KeyCode::Enter && self.alt && !repeat {
-            self.toggle_fullscreen();
+
+        // Системные и глобальные клавиши.
+        if self.handle_global_keys(code, repeat) {
             return;
-        }
-        // F10 отсутствует в матрице ZX, но входит в F1–F10 — единственные
-        // клавиши, которыми можно вернуться из эмулятора. Возвращает в
-        // ранее выбранный нативный экран, как и вторая кнопка `` ` ``. В
-        // нативном режиме остаётся пустой и в игру ничего не уходит.
-        if code == KeyCode::F10 && !repeat {
-            if self.emulator_screen_active() {
-                self.restore_handoff_screen();
-            }
-            self.release_pressed(code);
-            return;
-        }
-        // Кнопка ` есть во всех режимах: из нативного экрана она отдаёт кадр
-        // эмулятору, а из эмулятора возвращает в ранее выбранный нативный
-        // экран. Ни одной игровой клавиши она не посылает. Обрабатываем её
-        // раньше паузы, редактора и меню, иначе они поглотили бы нажатие.
-        // На заставке это переключатель титра и родного интро.
-        if !repeat && emulator_handoff_key(code) {
-            self.toggle_emulator_handoff();
-            self.release_pressed(code);
-            return;
-        }
-        // Экран сохранения/загрузки перехватывает весь ввод, включая игровые
-        // клавиши. Системные команды выше (Alt+Enter, F10/F12, выход в эмулятор) уже
-        // отработаны.
-        if self.save_screen.is_some() {
-            self.handle_save_screen_key(code, repeat);
-            self.release_pressed(code);
-            return;
-        }
-        // Пауза Кладова перехватывает все игровые клавиши: Z80 в это время
-        // заморожен, поэтому сервисные настройки применяет нативный слой.
-        // Системные команды выше (полный экран, частота эмуляции) и Ctrl+Q
-        // остаются доступными.
-        if self.pause_active {
-            if code == KeyCode::KeyQ && self.ctrl {
-                self.quit = true;
-                self.release_pressed(code);
-                return;
-            }
-            self.handle_pause_key(code, repeat);
-            return;
-        }
-        if code == KeyCode::ShiftLeft && !repeat && self.can_enter_pause() {
-            self.enter_pause();
-            return;
-        }
-        // Alt+E — открыть/закрыть редактор сейва (секретная комбинация). Игра на паузе, пока открыт.
-        if code == KeyCode::KeyE && self.alt && !repeat {
-            // `intro_seen` взведён на заставке: до входа в игру комбинация
-            // не должна открывать редактор.
-            if self.machine.intro_seen {
-                return;
-            }
-            self.save_editor_open = !self.save_editor_open;
-            if self.save_editor_open {
-                self.save_editor_sel = 0;
-                self.save_editor_editing = false;
-                self.save_editor_input.clear();
-                self.save_editor_name_editing = false;
-                self.save_editor_name_input.clear();
-                self.save_editor_hex_cursor = 0;
-                self.save_editor_hex_editing = false;
-                self.save_editor_hex_input.clear();
-            }
-            return;
-        }
-        // Полноэкранный редактор сейва: перехватываем ввод.
-        if self.save_editor_open && !repeat {
-            if self.handle_save_editor_key(code) {
-                return;
-            }
         }
 
+
+        // Диалоги миссий: 3-я миссия, сообщение о сдаче и нативный Y/N-диалог.
+        if self.handle_mission_prompts(code, repeat) {
+            return;
+        }
+        // Пока Z80 исполняет миссионные проверки, нативные экраны не переключаются.
+        if self.market_mission.is_some() || self.mission3_session.is_some() {
+            return;
+        }
+
+        // В режиме анимации (вылет, гиперпереход, стыковка) не работают ни
+        // переключения экранов, ни органы управления. Отсчёт гиперпрыжка ещё
+        // не анимация: до обнуления счётчика экраны переключаются, а число
+        // показывается поверх каждого из них. Переход сам открывает передний
+        // нативный вид; выйти в эмулятор можно только кнопкой `, обработанной
+        // выше. Системные комбинации (полный экран, скорость эмуляции) тоже
+        // обработаны выше и на игру не влияют.
+        if !self.machine.intro_seen
+            && !self.menu
+            && (flight::z80_in_transition_animation(&self.machine.mem)
+                || self.flight.in_animation_mode())
+        {
+            self.release_pressed(code);
+            return;
+        }
+
+        // Заглушка `DOCKED`, G/H, инвентарь и станционные команды.
+        if self.handle_docked_keys(code, repeat) {
+            return;
+        }
+        if self.handle_station_gh_keys(code, repeat) {
+            return;
+        }
+
+        // F5, станционные и полётные информационные экраны.
+        if self.handle_station_flight_keys(code, repeat) {
+            return;
+        }
+
+        // Пока открыт инвентарь, посторонние клавиши не должны управлять
+        // замороженной станцией или кораблём под наложением.
+        if self.handle_inventory_overlay(code, repeat) {
+            return;
+        }
+
+        // Открытие нативных экранов по F4/F6/F7/F8/F9.
+        if self.handle_screen_open_keys(code, repeat) {
+            return;
+        }
+
+        // `K` в режиме эмулятора остаётся клавишей Z80 и показывает рынок
+        // оригинала; в нативных режимах экран цен открывается обработчиками выше.
+        if self.handle_market_keys(code) {
+            return;
+        }
+        // При открытой карте всё управление принадлежит ей; Z80 при этом
+        // продолжает работать, но ввод в игру не передаётся.
+        if self.handle_hdmap_keys(code, repeat) {
+            return;
+        }
+        // При открытом экране закупки всё управление принадлежит ему.
+        if self.handle_shop_keys(code, repeat) {
+            return;
+        }
+        // Нативные экраны капитана (F9) и информации о планете (F7) не
+        // перехватывают ввод: это альтернативная отрисовка экранов `L`/`P`,
+        // управление остаётся за эмулятором.
+        if self.splash_arrow_key(code, repeat) {
+            return;
+        }
+        if repeat {
+            return;
+        }
+        // Ctrl+Q — выход из игры.
+        if code == KeyCode::KeyQ && self.ctrl {
+            self.quit = true;
+            return;
+        }
+        // Меню паузы: своё управление, в эмулятор клавиши не уходят.
+        // В нативном режиме станции меню может быть открыто поверх текущего
+        // экрана, поэтому обрабатываем его до станционных команд.
+        if self.menu {
+            self.menu_key(code);
+            return;
+        }
+        // Экран полёта: F1-4 — те же клавиши 1-4 оригинала, Esc открывает меню.
+        if self.handle_flight_keys(code) {
+            return;
+        }
+        // На заставке своя нативная логика: запускает игру только SPACE.
+        if self.handle_intro_keys(code, repeat) {
+            return;
+        }
+        // F1-F4 повторяют клавиши 1-4 основной игры. Если Z80 уже в полёте,
+        // сразу включается нативный вид; на станции F1 — вылет, F4 — закупка,
+        // а F2/F3 не передаются в эмулятор. F5 обработан выше.
+        if function_game_key(code).is_some() {
+            self.function_key(code);
+            return;
+        }
+        match code {
+            KeyCode::Escape => {
+                self.menu = true;
+                self.menu_sel = 0;
+            }
+            _ => {}
+        }
+        // На станции в нативном режиме любая неиспользованная клавиша
+        // пропадает: эмулятор заморожен и не должен получать ввод.
+        if self.station_native && !self.menu {
+            self.release_pressed(code);
+        }
+    }
+
+    /// Диалоги миссий: 3-я миссия, сообщение о сдаче и нативный Y/N-диалог.
+    /// Original уже ждёт клавишу в своём цикле, поэтому ввод не уходит в Z80.
+    fn handle_mission_prompts(&mut self, code: KeyCode, repeat: bool) -> bool {
         // Диалоги 3-й миссии: original уже ждёт клавишу в своём цикле. Ввод
         // принадлежит нативному экрану и в Z80 не уходит.
         if self.mission3_prompt.is_some() {
@@ -795,7 +843,7 @@ impl App<'_> {
             if let Some((row, bit)) = matrix_pos(code) {
                 self.matrix[row][bit as usize] = false;
             }
-            return;
+            return true;
         }
 
         // Синее сообщение о сдаче: original уже записал завершение миссии,
@@ -812,7 +860,7 @@ impl App<'_> {
             if let Some((row, bit)) = matrix_pos(code) {
                 self.matrix[row][bit as usize] = false;
             }
-            return;
+            return true;
         }
 
         // Нативный диалог миссии: original уже ждёт символ `Y/N`, остальной
@@ -835,48 +883,36 @@ impl App<'_> {
             if let Some((row, bit)) = matrix_pos(code) {
                 self.matrix[row][bit as usize] = false;
             }
-            return;
+            return true;
         }
-        // Пока Z80 исполняет миссионные проверки, нативные экраны не переключаются.
-        if self.market_mission.is_some() || self.mission3_session.is_some() {
-            return;
-        }
+        false
+    }
 
-        // В режиме анимации (вылет, гиперпереход, стыковка) не работают ни
-        // переключения экранов, ни органы управления. Отсчёт гиперпрыжка ещё
-        // не анимация: до обнуления счётчика экраны переключаются, а число
-        // показывается поверх каждого из них. Переход сам открывает передний
-        // нативный вид; выйти в эмулятор можно только кнопкой `, обработанной
-        // выше. Системные комбинации (полный экран, скорость эмуляции) тоже
-        // обработаны выше и на игру не влияют.
-        if !self.machine.intro_seen
-            && !self.menu
-            && (flight::z80_in_transition_animation(&self.machine.mem)
-                || self.flight.in_animation_mode())
-        {
-            self.release_pressed(code);
-            return;
+    /// Пока заглушка `DOCKED` на экране, клавиши не должны управлять скрытым
+    /// нативным экраном и не передаются эмулятору, кроме меню паузы.
+    fn handle_docked_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !self.docked.is_active() {
+            return false;
         }
+        if self.menu {
+            self.menu_key(code);
+        } else if matches!(code, KeyCode::F1 | KeyCode::Digit1) && !repeat {
+            // Вылет доступен и под заглушкой стыковки: снимаем её и
+            // передаём клавишу `1` в общий обработчик F1.
+            self.docked.close();
+            self.function_key(KeyCode::F1);
+        } else if code == KeyCode::Escape && !repeat {
+            self.menu = true;
+            self.menu_sel = 0;
+        } else if let Some((row, bit)) = matrix_pos(code) {
+            self.matrix[row][bit as usize] = false;
+        }
+        true
+    }
 
-        // Пока заглушка `DOCKED` на экране, клавиши не должны
-        // управлять скрытым нативным экраном и не передаются эмулятору,
-        // кроме меню паузы.
-        if self.docked.is_active() {
-            if self.menu {
-                self.menu_key(code);
-            } else if matches!(code, KeyCode::F1 | KeyCode::Digit1) && !repeat {
-                // Вылет доступен и под заглушкой стыковки: снимаем её и
-                // передаём клавишу `1` в общий обработчик F1.
-                self.docked.close();
-                self.function_key(KeyCode::F1);
-            } else if code == KeyCode::Escape && !repeat {
-                self.menu = true;
-                self.menu_sel = 0;
-            } else if let Some((row, bit)) = matrix_pos(code) {
-                self.matrix[row][bit as usize] = false;
-            }
-            return;
-        }
+    /// G/H: на станции показывают нативный DOCKED со звуком, а в полёте под
+    /// картой клавиша доходит до Z80 (там отсчёт ведёт оригинал).
+    fn handle_station_gh_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
         // G/H на станции: показываем нативный DOCKED и проигрываем звук (без перехода в эмулятор).
         if !repeat
             && matches!(code, KeyCode::KeyG | KeyCode::KeyH)
@@ -890,7 +926,7 @@ impl App<'_> {
                 self.matrix[row][bit as usize] = false;
             }
             self.pending_key = None;
-            return;
+            return true;
         }
         // G/H в полёте под модальным нативным экраном (картой): отсчёт
         // гиперпрыжка ведёт Z80, поэтому клавиша должна дойти до него, но
@@ -908,8 +944,461 @@ impl App<'_> {
             if let Some((row, bit)) = matrix_pos(code) {
                 self.matrix[row][bit as usize] = false;
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// Пока открыт инвентарь, посторонние клавиши не должны управлять
+    /// замороженной станцией или кораблём под наложением. Переходы на другие
+    /// нативные экраны и Esc при этом работают.
+    fn handle_inventory_overlay(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !(self.inventory.is_active() && !self.machine.intro_seen) {
+            return false;
+        }
+        if self.menu {
+            self.menu_key(code);
+            return true;
+        }
+        let switch_screen = function_game_key(code).is_some()
+            || matches!(
+                code,
+                KeyCode::F6
+                    | KeyCode::F7
+                    | KeyCode::F8
+                    | KeyCode::F9
+                    | KeyCode::Digit1
+                    | KeyCode::Digit2
+                    | KeyCode::Digit3
+                    | KeyCode::Digit4
+                    | KeyCode::KeyI
+                    | KeyCode::KeyO
+                    | KeyCode::KeyP
+                    | KeyCode::KeyK
+                    | KeyCode::KeyL
+            );
+        if !switch_screen {
+            if code == KeyCode::Escape && !repeat {
+                self.menu = true;
+                self.menu_sel = 0;
+            }
+            self.release_pressed(code);
+            return true;
+        }
+        false
+    }
+
+    /// Нативный экран цен на станции: стрелки выбирают товар и торгуют им.
+    /// В полёте экран только для просмотра, стрелки уходят эмулятору.
+    fn handle_market_keys(&mut self, code: KeyCode) -> bool {
+        if !(self.market.native
+            && !self.menu
+            && !self.machine.intro_seen
+            && flight::z80_is_docked(&self.machine.mem))
+        {
+            return false;
+        }
+        let trade = match code {
+            KeyCode::ArrowUp => Some((-1, false)),
+            KeyCode::ArrowDown => Some((1, false)),
+            KeyCode::ArrowLeft => Some((0, false)),
+            KeyCode::ArrowRight => Some((0, true)),
+            _ => None,
+        };
+        if let Some((delta, buy)) = trade {
+            let docked = self.state.is_docked()
+                || flight::z80_is_docked(&self.machine.mem);
+            if delta != 0 {
+                self.market.move_selection(delta);
+            } else if self.station_native && self.start_market_mission(buy) {
+                // Original получит `2`/`3` и сам решит, выдаётся ли миссия.
+                // Если её нет, сеанс отменится и сделку применим нативно.
+            } else if buy {
+                self.market.buy(&mut self.machine.mem, docked);
+            } else {
+                self.market.sell(&mut self.machine.mem, docked);
+            }
+            // Стрелки не должны попадать в Kempston: для этого экрана они
+            // означают выбор/сделку, а не движение корабля.
+            if let Some(bit) = kempston_bit(code) {
+                self.kempston[bit as usize] = false;
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Открытая карта забирает всё управление; Z80 при этом продолжает
+    /// работать, но ввод в игру не передаётся (выход только через Backquote).
+    fn handle_hdmap_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !self.hdmap.active {
+            return false;
+        }
+        if self.menu {
+            self.menu_key(code);
+            return true;
+        }
+        if self.hdmap.is_searching() {
+            match code {
+                KeyCode::Escape if !repeat => {
+                    self.hdmap.cancel_search();
+                }
+                KeyCode::Enter if !repeat => {
+                    self.hdmap.confirm_search();
+                    self.sync_hdmap_target();
+                }
+                KeyCode::Backspace => {
+                    self.hdmap.search_backspace();
+                    self.sync_hdmap_target();
+                }
+                _ => {
+                    if !repeat {
+                        if let Some(ch) = letter_of(code) {
+                            self.hdmap.search_push(ch);
+                            self.sync_hdmap_target();
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+        match code {
+            KeyCode::ArrowLeft
+            | KeyCode::ArrowRight
+            | KeyCode::ArrowUp
+            | KeyCode::ArrowDown
+            | KeyCode::KeyN
+            | KeyCode::KeyM
+            | KeyCode::KeyS
+            | KeyCode::KeyX => {
+                // Перемещение курсора обрабатывается плавно каждый кадр по
+                // удерживаемым клавишам направления.
+            }
+            KeyCode::Enter | KeyCode::Space => {
+                // На автоповторе не подтверждаем выбор повторно.
+                if !repeat {
+                    self.hdmap.snap_to_nearest();
+                    self.sync_hdmap_target();
+                }
+            }
+            // `D` — как в оригинале: выбрать ближайшую планету.
+            KeyCode::KeyD => {
+                if !repeat {
+                    self.hdmap.snap_to_nearest();
+                    self.sync_hdmap_target();
+                }
+            }
+            // `B` — вернуть курсор на текущую планету.
+            KeyCode::KeyB if !repeat => {
+                self.hdmap.cursor_to_current_system();
+                self.sync_hdmap_target();
+            }
+            // `R` — включить поиск планеты по имени.
+            KeyCode::KeyR if !repeat => {
+                self.hdmap.start_search();
+            }
+            // Ctrl+F1 — временный чит: телепорт «на станцию» выбранной
+            // планеты. Пишем координаты системы и уходим в родную ветку
+            // переинициализации (см. `native::request_teleport`), затем
+            // закрываем карту — игра перерисует экран станции.
+            KeyCode::F1 if self.ctrl && !repeat => {
+                if let Some((x, y)) = self.hdmap.selected_coords() {
+                    native::request_teleport(
+                        &mut self.machine,
+                        world::save_layout_kladov(),
+                        x,
+                        y,
+                    );
+                    self.close_hdmap();
+                }
+            }
+            // F1-F4 — те же клавиши 1-4 оригинала: доступные команды
+            // закрывают карту и уходят игре, нативный вид/закупка
+            // включаются по фактическому состоянию эмулятора. На станции
+            // F4 открывает закупку, F2/F3 остаются пустыми.
+            KeyCode::F1 | KeyCode::F2 | KeyCode::F3 | KeyCode::F4 if !repeat => {
+                self.function_key(code);
+            }
+            KeyCode::Equal | KeyCode::NumpadAdd => {
+                self.hdmap.zoom_by(1);
+                self.sync_hdmap_target();
+            }
+            KeyCode::Minus | KeyCode::NumpadSubtract => {
+                self.hdmap.zoom_by(-1);
+                self.sync_hdmap_target();
+            }
+            // Esc не закрывает карту (это отдельный режим), но открывает меню паузы.
+            KeyCode::Escape if !repeat => {
+                self.menu = true;
+                self.menu_sel = 0;
+            }
+            // Карта сама нативный экран: её клавиши переключают страницы,
+            // как F7-F9, а не уходят в Z80 вместе с закрытием карты.
+            // Матрицу чистим до открытия: оно само может отложить клавишу
+            // `L` для заморозки станции.
+            KeyCode::KeyL if !repeat => {
+                self.release_pressed(code);
+                self.toggle_status();
+            }
+            KeyCode::KeyP if !repeat => {
+                self.release_pressed(code);
+                self.toggle_planet_info();
+            }
+            KeyCode::KeyK if !repeat => {
+                self.release_pressed(code);
+                self.toggle_market();
+            }
+            KeyCode::Digit2 | KeyCode::Digit3
+                if !repeat && flight::z80_is_docked(&self.machine.mem) =>
+            {
+                self.release_pressed(code);
+                self.toggle_market();
+            }
+            KeyCode::Digit4 if !repeat && flight::z80_is_docked(&self.machine.mem) => {
+                self.release_pressed(code);
+                self.close_market();
+                self.open_shop();
+            }
+            // Цифры 1-4 оригинала — те же переходы к видам/экранам, что
+            // F1-F4. Отдаём их через общий обработчик, чтобы экран
+            // переключился нативно, а клавиша ушла в игру только как часть
+            // этого перехода.
+            KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4
+                if !repeat =>
+            {
+                let fkey = match code {
+                    KeyCode::Digit1 => KeyCode::F1,
+                    KeyCode::Digit2 => KeyCode::F2,
+                    KeyCode::Digit3 => KeyCode::F3,
+                    _ => KeyCode::F4,
+                };
+                self.function_key(fkey);
+            }
+            // Всё остальное при открытой карте поглощается: посторонняя
+            // игровая клавиша не должна закрывать карту и тем более уходить
+            // в эмулятор, меняя там экран. Единственный выход — Backquote,
+            // он обработан раньше.
+            _ => {}
+        }
+        true
+    }
+
+    /// Открытый экран закупки забирает всё управление. Выход по F4/Esc
+    /// запрещён; закрыть можно переключением на другой экран.
+    fn handle_shop_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !self.shop.active {
+            return false;
+        }
+        if self.menu {
+            self.menu_key(code);
+            return true;
+        }
+        match code {
+            KeyCode::F4 => {}
+            KeyCode::Escape if !repeat => {
+                if self.shop.mount_open() {
+                    self.shop.cancel_mount();
+                } else {
+                    self.menu = true;
+                    self.menu_sel = 0;
+                }
+            }
+            KeyCode::ArrowUp => {
+                if self.shop.mount_open() {
+                    self.shop.move_mount_selection(-1);
+                } else {
+                    self.shop.move_selection(-1);
+                }
+            }
+            KeyCode::ArrowDown => {
+                if self.shop.mount_open() {
+                    self.shop.move_mount_selection(1);
+                } else {
+                    self.shop.move_selection(1);
+                }
+            }
+            // F1 — клавиша 1 оригинала: закупка закрывается, открывается
+            // нативный вид и нажатие уходит игре для вылета.
+            KeyCode::F1 if !repeat => {
+                self.function_key(code);
+            }
+            KeyCode::Enter | KeyCode::Space => {
+                if !repeat {
+                    self.shop.confirm(&mut self.machine.mem);
+                }
+            }
+            _ => {
+                if let Some(d) = digit_of(code) {
+                    self.shop.input_digit(&mut self.machine.mem, d);
+                } else if is_game_key(code) {
+                    // Игровая (буквенная) клавиша: закрываем закупку и
+                    // отдаём нажатие игре (переход на экран эмулятора).
+                    // В нативном режиме станции не-списочные клавиши
+                    // закупку не закрывают и в эмулятор не уходят.
+                    if self.station_native {
+                        self.release_pressed(code);
+                    } else {
+                        self.shop.close();
+                        self.pending_key = matrix_pos(code);
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Экран полёта: F1-4 — те же клавиши 1-4 оригинала (передний/задний/
+    /// левый/правый вид), Esc открывает меню паузы.
+    fn handle_flight_keys(&mut self, code: KeyCode) -> bool {
+        if !self.flight.active {
+            return false;
+        }
+        if self.flight.in_animation_mode() {
+            self.release_pressed(code);
+            return true;
+        }
+        let view = match code {
+            KeyCode::F1 => Some(flight::ViewDir::Forward),
+            KeyCode::F2 => Some(flight::ViewDir::Back),
+            KeyCode::F3 => Some(flight::ViewDir::Left),
+            KeyCode::F4 => Some(flight::ViewDir::Right),
+            _ => None,
+        };
+        if let Some(view) = view {
+            self.flight.set_view_dir(view);
+            // На станции F2/F3 только переключают нативный вид: цифры
+            // 2/3 ушли бы в покупку/продажу и сломали бы игру.
+            self.pending_key = if flight::z80_is_docked(&self.machine.mem)
+                && matches!(code, KeyCode::F2 | KeyCode::F3)
+            {
+                None
+            } else {
+                function_game_key(code).and_then(matrix_pos)
+            };
+        } else if code == KeyCode::Escape {
+            self.menu = true;
+            self.menu_sel = 0;
+        }
+        true
+    }
+
+    /// На заставке своя нативная логика: запускает игру только SPACE,
+    /// стрелки обработаны выше, остальные клавиши игнорируются.
+    fn handle_intro_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !self.machine.intro_seen {
+            return false;
+        }
+        if code == KeyCode::Space && !repeat {
+            // SPACE запускает игру обычным родным путём. Ветка старта
+            // (`loc_73FD`) сама вызывает `Cmd_L_PilotInfo`, поэтому
+            // эмулятор выходит в режим капитана без всякой клавиши `L`.
+            // Нативную страницу капитана поднимаем после кадра, когда
+            // игра действительно перешла из заставки в игру. Сам `Space`
+            // игре не отдаём: он не должен сработать как выстрел.
+            if !self.start_requested {
+                native::start_game(&mut self.machine, world::save_layout_kladov());
+                self.start_requested = true;
+            }
+            if let Some((row, bit)) = matrix_pos(KeyCode::Space) {
+                self.matrix[row][bit as usize] = false;
+            }
+            self.pending_key = None;
+            self.pending_status = true;
+        } else if code == KeyCode::Escape {
+            self.menu = true;
+            self.menu_sel = 0;
+            self.release_pressed(code);
+        }
+        true
+    }
+
+    /// Системные и глобальные клавиши: полноэкранный режим, возврат из
+    /// эмулятора, экран сохранения/загрузки, пауза Кладова, редактор сейва.
+    fn handle_global_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
+        // Alt+Enter — переключение полноэкранного режима во всех режимах.
+        // F11 в игре не используется и в эмулятор не уходит.
+        if code == KeyCode::Enter && self.alt && !repeat {
+            self.toggle_fullscreen();
+            return true;
+        }
+        // F10 отсутствует в матрице ZX, но входит в F1–F10 — единственные
+        // клавиши, которыми можно вернуться из эмулятора. Возвращает в
+        // ранее выбранный нативный экран, как и вторая кнопка `` ` ``. В
+        // нативном режиме остаётся пустой и в игру ничего не уходит.
+        if code == KeyCode::F10 && !repeat {
+            if self.emulator_screen_active() {
+                self.restore_handoff_screen();
+            }
+            self.release_pressed(code);
+            return true;
+        }
+        // Кнопка ` есть во всех режимах: из нативного экрана она отдаёт кадр
+        // эмулятору, а из эмулятора возвращает в ранее выбранный нативный
+        // экран. Ни одной игровой клавиши она не посылает. Обрабатываем её
+        // раньше паузы, редактора и меню, иначе они поглотили бы нажатие.
+        // На заставке это переключатель титра и родного интро.
+        if !repeat && emulator_handoff_key(code) {
+            self.toggle_emulator_handoff();
+            self.release_pressed(code);
+            return true;
+        }
+        // Экран сохранения/загрузки перехватывает весь ввод, включая игровые
+        // клавиши. Системные команды выше (Alt+Enter, F10/F12, выход в эмулятор) уже
+        // отработаны.
+        if self.save_screen.is_some() {
+            self.handle_save_screen_key(code, repeat);
+            self.release_pressed(code);
+            return true;
+        }
+        // Пауза Кладова перехватывает все игровые клавиши: Z80 в это время
+        // заморожен, поэтому сервисные настройки применяет нативный слой.
+        // Системные команды выше (полный экран, частота эмуляции) и Ctrl+Q
+        // остаются доступными.
+        if self.pause_active {
+            if code == KeyCode::KeyQ && self.ctrl {
+                self.quit = true;
+                self.release_pressed(code);
+                return true;
+            }
+            self.handle_pause_key(code, repeat);
+            return true;
+        }
+        if code == KeyCode::ShiftLeft && !repeat && self.can_enter_pause() {
+            self.enter_pause();
+            return true;
+        }
+        // Alt+E — открыть/закрыть редактор сейва (секретная комбинация). Игра на паузе, пока открыт.
+        if code == KeyCode::KeyE && self.alt && !repeat {
+            // `intro_seen` взведён на заставке: до входа в игру комбинация
+            // не должна открывать редактор.
+            if self.machine.intro_seen {
+                return true;
+            }
+            self.save_editor_open = !self.save_editor_open;
+            if self.save_editor_open {
+                self.save_editor_sel = 0;
+                self.save_editor_editing = false;
+                self.save_editor_input.clear();
+                self.save_editor_name_editing = false;
+                self.save_editor_name_input.clear();
+                self.save_editor_hex_cursor = 0;
+                self.save_editor_hex_editing = false;
+                self.save_editor_hex_input.clear();
+            }
+            return true;
+        }
+        // Полноэкранный редактор сейва: перехватываем ввод.
+        if self.save_editor_open && !repeat {
+            if self.handle_save_editor_key(code) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// F5, станционные команды и полётные информационные экраны: открывают
+    /// нативные страницы или отдают команду станции.
+    fn handle_station_flight_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
         // F5 — вторая клавиша инвентаря наряду с Enter. В отличие от Enter,
         // у неё нет значения в оригинале, поэтому натив открывается сразу из
         // любого режима: станции, полёта, эмулятора, карты или закупки.
@@ -918,7 +1407,7 @@ impl App<'_> {
                 self.open_inventory();
             }
             self.release_pressed(code);
-            return;
+            return true;
         }
         // В режиме эмулятора все оригинальные клавиши принадлежат игре:
         // нативный экран открывают только `F1`–`F10` и кнопка `` ` ``.
@@ -928,7 +1417,7 @@ impl App<'_> {
             && !(self.hdmap.active && self.hdmap.is_searching())
             && self.station_native_command(code)
         {
-            return;
+            return true;
         }
         // В полёте информационные экраны открываются нативно, как на станции,
         // но эмулятор продолжает работать, чтобы сохранялось управление кораблём.
@@ -942,42 +1431,14 @@ impl App<'_> {
             && !(self.hdmap.active && self.hdmap.is_searching())
             && self.flight_info_command(code)
         {
-            return;
+            return true;
         }
-        // Пока открыт инвентарь, посторонние клавиши не должны управлять
-        // замороженной станцией или кораблём под наложением. Переходы на другие
-        // нативные экраны остаются доступными, а Esc работает здесь же.
-        if self.inventory.is_active() && !self.machine.intro_seen {
-            if self.menu {
-                self.menu_key(code);
-                return;
-            }
-            let switch_screen = function_game_key(code).is_some()
-                || matches!(
-                    code,
-                    KeyCode::F6
-                        | KeyCode::F7
-                        | KeyCode::F8
-                        | KeyCode::F9
-                        | KeyCode::Digit1
-                        | KeyCode::Digit2
-                        | KeyCode::Digit3
-                        | KeyCode::Digit4
-                        | KeyCode::KeyI
-                        | KeyCode::KeyO
-                        | KeyCode::KeyP
-                        | KeyCode::KeyK
-                        | KeyCode::KeyL
-                );
-            if !switch_screen {
-                if code == KeyCode::Escape && !repeat {
-                    self.menu = true;
-                    self.menu_sel = 0;
-                }
-                self.release_pressed(code);
-                return;
-            }
-        }
+        false
+    }
+
+    /// Открытие нативных экранов по F4/F6/F7/F8/F9 (карта, закупка,
+    /// информация о планете, капитан, цены).
+    fn handle_screen_open_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
         // F6 открывает нативную карту в галактическом масштабе (`I` открывает
         // то же самое, `O` — детальный фрагмент). Повторное нажатие не закрывает
         // карту и не сбрасывает курсор: как и `I`, оно только ставит масштаб
@@ -991,380 +1452,30 @@ impl App<'_> {
                     self.open_hdmap();
                 }
             }
-            return;
+            return true;
         }
         // Экран закупки (F4): выход обратно по F4 и Esc запрещён. Закрыть
         // его можно переключением на другой экран по Fn или игровой
         // (буквенной) клавише; F5 теперь уходит в инвентарь.
         if code == KeyCode::F4 && !repeat && self.shop.active {
-            return;
+            return true;
         }
         // F7 — нативная альтернатива экрану информации о планете (`P`).
         if code == KeyCode::F7 && !repeat && !(self.hdmap.active && self.hdmap.is_searching()) {
             self.toggle_planet_info();
-            return;
+            return true;
         }
         // F9 — нативная альтернатива экрану капитана (`L`).
         if code == KeyCode::F9 && !repeat && !(self.hdmap.active && self.hdmap.is_searching()) {
             self.toggle_status();
-            return;
+            return true;
         }
         // F8 — нативный показ экрана цен (альтернатива `K`).
         if code == KeyCode::F8 && !repeat && !(self.hdmap.active && self.hdmap.is_searching()) {
             self.toggle_market();
-            return;
+            return true;
         }
-        // `K` в режиме эмулятора остаётся клавишей Z80 и показывает рынок
-        // оригинала; в нативных режимах экран цен открывается обработчиками выше.
-        // Стрелки перехватываем только на станции: там они выбирают товар и
-        // торгуют им. В полёте экран остаётся только для просмотра цен, поэтому
-        // стрелки уходят эмулятору, как и все остальные клавиши.
-        if self.market.native
-            && !self.menu
-            && !self.machine.intro_seen
-            && flight::z80_is_docked(&self.machine.mem)
-        {
-            let trade = match code {
-                KeyCode::ArrowUp => Some((-1, false)),
-                KeyCode::ArrowDown => Some((1, false)),
-                KeyCode::ArrowLeft => Some((0, false)),
-                KeyCode::ArrowRight => Some((0, true)),
-                _ => None,
-            };
-            if let Some((delta, buy)) = trade {
-                let docked = self.state.is_docked()
-                    || flight::z80_is_docked(&self.machine.mem);
-                if delta != 0 {
-                    self.market.move_selection(delta);
-                } else if self.station_native && self.start_market_mission(buy) {
-                    // Original получит `2`/`3` и сам решит, выдаётся ли миссия.
-                    // Если её нет, сеанс отменится и сделку применим нативно.
-                } else if buy {
-                    self.market.buy(&mut self.machine.mem, docked);
-                } else {
-                    self.market.sell(&mut self.machine.mem, docked);
-                }
-                // Стрелки не должны попадать в Kempston: для этого экрана они
-                // означают выбор/сделку, а не движение корабля.
-                if let Some(bit) = kempston_bit(code) {
-                    self.kempston[bit as usize] = false;
-                }
-                return;
-            }
-        }
-        // При открытой карте всё управление принадлежит ей; Z80 при этом
-        // продолжает работать, но ввод в игру не передаётся.
-        if self.hdmap.active {
-            if self.menu {
-                self.menu_key(code);
-                return;
-            }
-            if self.hdmap.is_searching() {
-                match code {
-                    KeyCode::Escape if !repeat => {
-                        self.hdmap.cancel_search();
-                    }
-                    KeyCode::Enter if !repeat => {
-                        self.hdmap.confirm_search();
-                        self.sync_hdmap_target();
-                    }
-                    KeyCode::Backspace => {
-                        self.hdmap.search_backspace();
-                        self.sync_hdmap_target();
-                    }
-                    _ => {
-                        if !repeat {
-                            if let Some(ch) = letter_of(code) {
-                                self.hdmap.search_push(ch);
-                                self.sync_hdmap_target();
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-            match code {
-                KeyCode::ArrowLeft
-                | KeyCode::ArrowRight
-                | KeyCode::ArrowUp
-                | KeyCode::ArrowDown
-                | KeyCode::KeyN
-                | KeyCode::KeyM
-                | KeyCode::KeyS
-                | KeyCode::KeyX => {
-                    // Перемещение курсора обрабатывается плавно каждый кадр по
-                    // удерживаемым клавишам направления.
-                }
-                KeyCode::Enter | KeyCode::Space => {
-                    // На автоповторе не подтверждаем выбор повторно.
-                    if !repeat {
-                        self.hdmap.snap_to_nearest();
-                        self.sync_hdmap_target();
-                    }
-                }
-                // `D` — как в оригинале: выбрать ближайшую планету.
-                KeyCode::KeyD => {
-                    if !repeat {
-                        self.hdmap.snap_to_nearest();
-                        self.sync_hdmap_target();
-                    }
-                }
-                // `B` — вернуть курсор на текущую планету.
-                KeyCode::KeyB if !repeat => {
-                    self.hdmap.cursor_to_current_system();
-                    self.sync_hdmap_target();
-                }
-                // `R` — включить поиск планеты по имени.
-                KeyCode::KeyR if !repeat => {
-                    self.hdmap.start_search();
-                }
-                // Ctrl+F1 — временный чит: телепорт «на станцию» выбранной
-                // планеты. Пишем координаты системы и уходим в родную ветку
-                // переинициализации (см. `native::request_teleport`), затем
-                // закрываем карту — игра перерисует экран станции.
-                KeyCode::F1 if self.ctrl && !repeat => {
-                    if let Some((x, y)) = self.hdmap.selected_coords() {
-                        native::request_teleport(
-                            &mut self.machine,
-                            world::save_layout_kladov(),
-                            x,
-                            y,
-                        );
-                        self.close_hdmap();
-                    }
-                }
-                // F1-F4 — те же клавиши 1-4 оригинала: доступные команды
-                // закрывают карту и уходят игре, нативный вид/закупка
-                // включаются по фактическому состоянию эмулятора. На станции
-                // F4 открывает закупку, F2/F3 остаются пустыми.
-                KeyCode::F1 | KeyCode::F2 | KeyCode::F3 | KeyCode::F4 if !repeat => {
-                    self.function_key(code);
-                }
-                KeyCode::Equal | KeyCode::NumpadAdd => {
-                    self.hdmap.zoom_by(1);
-                    self.sync_hdmap_target();
-                }
-                KeyCode::Minus | KeyCode::NumpadSubtract => {
-                    self.hdmap.zoom_by(-1);
-                    self.sync_hdmap_target();
-                }
-                // Esc не закрывает карту (это отдельный режим), но открывает меню паузы.
-                KeyCode::Escape if !repeat => {
-                    self.menu = true;
-                    self.menu_sel = 0;
-                }
-                // Карта сама нативный экран: её клавиши переключают страницы,
-                // как F7-F9, а не уходят в Z80 вместе с закрытием карты.
-                // Матрицу чистим до открытия: оно само может отложить клавишу
-                // `L` для заморозки станции.
-                KeyCode::KeyL if !repeat => {
-                    self.release_pressed(code);
-                    self.toggle_status();
-                }
-                KeyCode::KeyP if !repeat => {
-                    self.release_pressed(code);
-                    self.toggle_planet_info();
-                }
-                KeyCode::KeyK if !repeat => {
-                    self.release_pressed(code);
-                    self.toggle_market();
-                }
-                KeyCode::Digit2 | KeyCode::Digit3
-                    if !repeat && flight::z80_is_docked(&self.machine.mem) =>
-                {
-                    self.release_pressed(code);
-                    self.toggle_market();
-                }
-                KeyCode::Digit4 if !repeat && flight::z80_is_docked(&self.machine.mem) => {
-                    self.release_pressed(code);
-                    self.close_market();
-                    self.open_shop();
-                }
-                // Цифры 1-4 оригинала — те же переходы к видам/экранам, что
-                // F1-F4. Отдаём их через общий обработчик, чтобы экран
-                // переключился нативно, а клавиша ушла в игру только как часть
-                // этого перехода.
-                KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4
-                    if !repeat =>
-                {
-                    let fkey = match code {
-                        KeyCode::Digit1 => KeyCode::F1,
-                        KeyCode::Digit2 => KeyCode::F2,
-                        KeyCode::Digit3 => KeyCode::F3,
-                        _ => KeyCode::F4,
-                    };
-                    self.function_key(fkey);
-                }
-                // Всё остальное при открытой карте поглощается: посторонняя
-                // игровая клавиша не должна закрывать карту и тем более уходить
-                // в эмулятор, меняя там экран. Единственный выход — Backquote,
-                // он обработан раньше.
-                _ => {}
-            }
-            return;
-        }
-        // При открытом экране закупки всё управление принадлежит ему.
-        // Выход с экрана по F4/Esc запрещён; закрыть можно переключением на
-        // другой экран по Fn или игровой (буквенной) клавише.
-        if self.shop.active {
-            if self.menu {
-                self.menu_key(code);
-                return;
-            }
-            match code {
-                KeyCode::F4 => {}
-                KeyCode::Escape if !repeat => {
-                    if self.shop.mount_open() {
-                        self.shop.cancel_mount();
-                    } else {
-                        self.menu = true;
-                        self.menu_sel = 0;
-                    }
-                }
-                KeyCode::ArrowUp => {
-                    if self.shop.mount_open() {
-                        self.shop.move_mount_selection(-1);
-                    } else {
-                        self.shop.move_selection(-1);
-                    }
-                }
-                KeyCode::ArrowDown => {
-                    if self.shop.mount_open() {
-                        self.shop.move_mount_selection(1);
-                    } else {
-                        self.shop.move_selection(1);
-                    }
-                }
-                // F1 — клавиша 1 оригинала: закупка закрывается, открывается
-                // нативный вид и нажатие уходит игре для вылета.
-                KeyCode::F1 if !repeat => {
-                    self.function_key(code);
-                }
-                KeyCode::Enter | KeyCode::Space => {
-                    if !repeat {
-                        self.shop.confirm(&mut self.machine.mem);
-                    }
-                }
-                _ => {
-                    if let Some(d) = digit_of(code) {
-                        self.shop.input_digit(&mut self.machine.mem, d);
-                    } else if is_game_key(code) {
-                        // Игровая (буквенная) клавиша: закрываем закупку и
-                        // отдаём нажатие игре (переход на экран эмулятора).
-                        // В нативном режиме станции не-списочные клавиши
-                        // закупку не закрывают и в эмулятор не уходят.
-                        if self.station_native {
-                            self.release_pressed(code);
-                        } else {
-                            self.shop.close();
-                            self.pending_key = matrix_pos(code);
-                        }
-                    }
-                }
-            }
-            return;
-        }
-        // Нативные экраны капитана (F9) и информации о планете (F7) не
-        // перехватывают ввод: это альтернативная отрисовка экранов `L`/`P`,
-        // управление остаётся за эмулятором.
-        if self.splash_arrow_key(code, repeat) {
-            return;
-        }
-        if repeat {
-            return;
-        }
-        // Ctrl+Q — выход из игры.
-        if code == KeyCode::KeyQ && self.ctrl {
-            self.quit = true;
-            return;
-        }
-        // Меню паузы: своё управление, в эмулятор клавиши не уходят.
-        // В нативном режиме станции меню может быть открыто поверх текущего
-        // экрана, поэтому обрабатываем его до станционных команд.
-        if self.menu {
-            self.menu_key(code);
-            return;
-        }
-        // Экран полёта: F1-4 — те же клавиши 1-4 оригинала (передний/задний/
-        // левый/правый вид), Esc открывает меню паузы. Пока нативная анимация
-        // перехода продолжается после сброса флагов Z80, ввод тоже заблокирован.
-        if self.flight.active {
-            if self.flight.in_animation_mode() {
-                self.release_pressed(code);
-                return;
-            }
-            let view = match code {
-                KeyCode::F1 => Some(flight::ViewDir::Forward),
-                KeyCode::F2 => Some(flight::ViewDir::Back),
-                KeyCode::F3 => Some(flight::ViewDir::Left),
-                KeyCode::F4 => Some(flight::ViewDir::Right),
-                _ => None,
-            };
-            if let Some(view) = view {
-                self.flight.set_view_dir(view);
-                // На станции F2/F3 только переключают нативный вид: цифры
-                // 2/3 ушли бы в покупку/продажу и сломали бы игру.
-                self.pending_key = if flight::z80_is_docked(&self.machine.mem)
-                    && matches!(code, KeyCode::F2 | KeyCode::F3)
-                {
-                    None
-                } else {
-                    function_game_key(code).and_then(matrix_pos)
-                };
-            } else if code == KeyCode::Escape {
-                self.menu = true;
-                self.menu_sel = 0;
-            }
-            return;
-        }
-        // На заставке своя нативная логика: запускает игру только SPACE,
-        // стрелки обработаны выше (◄/► — корабль, ▲/▼ — наклон в `--debug`),
-        // остальные клавиши (кроме меню и ` из обработчика выше) игнорируются.
-        // SPACE работает и после выхода в эмулятор, чтобы старт игры всегда
-        // шёл через нативные хуки.
-        if self.machine.intro_seen {
-            if code == KeyCode::Space && !repeat {
-                // SPACE запускает игру обычным родным путём. Ветка старта
-                // (`loc_73FD`) сама вызывает `Cmd_L_PilotInfo`, поэтому
-                // эмулятор выходит в режим капитана без всякой клавиши `L`.
-                // Нативную страницу капитана поднимаем после кадра, когда
-                // игра действительно перешла из заставки в игру. Сам `Space`
-                // игре не отдаём: он не должен сработать как выстрел.
-                if !self.start_requested {
-                    native::start_game(&mut self.machine, world::save_layout_kladov());
-                    self.start_requested = true;
-                }
-                if let Some((row, bit)) = matrix_pos(KeyCode::Space) {
-                    self.matrix[row][bit as usize] = false;
-                }
-                self.pending_key = None;
-                self.pending_status = true;
-            } else if code == KeyCode::Escape {
-                self.menu = true;
-                self.menu_sel = 0;
-                self.release_pressed(code);
-            }
-            return;
-        }
-        // F1-F4 повторяют клавиши 1-4 основной игры. Если Z80 уже в полёте,
-        // сразу включается нативный вид; на станции F1 — вылет, F4 — закупка,
-        // а F2/F3 не передаются в эмулятор. F5 обработан выше.
-        if function_game_key(code).is_some() {
-            self.function_key(code);
-            return;
-        }
-        match code {
-            KeyCode::Escape => {
-                self.menu = true;
-                self.menu_sel = 0;
-            }
-            _ => {}
-        }
-        // На станции в нативном режиме любая неиспользованная клавиша
-        // пропадает: эмулятор заморожен и не должен получать ввод.
-        if self.station_native && !self.menu {
-            self.release_pressed(code);
-        }
+        false
     }
 
     /// Обработка клавиш в меню паузы (Esc). Пункты: 0 — продолжить,

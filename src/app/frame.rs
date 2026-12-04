@@ -352,9 +352,21 @@ impl App<'_> {
         self.update_speed_hold();
         let z80_frames = self.take_emulation_frames(std::time::Instant::now());
 
-        // Эмуляция и ввод зависят от текущего экрана. В нативном режиме
-        // станции эмулятор стоит на экране капитана и больше не исполняется:
-        // все данные уже доступны нативным экранам, ввод в Z80 не уходит.
+        // Шаг эмуляции и перенос ввода.
+        let emulator_ran = self.run_frame_simulation(z80_frames);
+        // Служебная обработка после шага.
+        self.after_frame_step(emulator_ran);
+        // Отрисовка нативного слоя и диалогов.
+        self.draw_frame(game_w, game_h);
+
+        self.present(&window, &layout);
+    }
+
+    /// Шаг эмуляции и перенос ввода: зависит от текущего экрана. В нативном
+    /// режиме станции эмулятор стоит на экране капитана и не исполняется, все
+    /// данные уже доступны нативным экранам. Возвращает `true`, если Z80 сделал
+    /// шаг в этом кадре.
+    fn run_frame_simulation(&mut self, z80_frames: u64) -> bool {
         let mut emulator_ran = false;
         if self.pause_active {
             // Z80 не исполняется и не получает ввод: экран заморожен, а
@@ -580,7 +592,13 @@ impl App<'_> {
                 }
             }
         }
+        emulator_ran
+    }
 
+    /// Служебная обработка после шага эмуляции: перехват диалогов миссий,
+    /// заморозка станции, снимки стыковки, одноразовые хуки старта, блокировка
+    /// ролика, обновление состояния перед отрисовкой.
+    fn after_frame_step(&mut self, emulator_ran: bool) {
         // Original может сам дойти до диалога 3-й миссии во время стыковки или
         // прыжка. Сеанс должен появиться до возможной заморозки на станции.
         if self.market_mission.is_none() && self.mission3_session.is_none() {
@@ -620,7 +638,11 @@ impl App<'_> {
         self.sync_state();
 
         self.advance_hdmap_cursor();
+    }
 
+    /// Отрисовка кадра: заглушки `LOADING`/`DOCKED`, нативные экраны,
+    /// индикаторы, пауза, экран сохранения и диалоги миссий.
+    fn draw_frame(&mut self, game_w: u32, game_h: u32) {
         // Отрисовка зависит от текущего экрана. Заглушки `LOADING` и `DOCKED`
         // временно перекрывают экран, который был открыт до них.
         if self.loading {
@@ -844,8 +866,6 @@ impl App<'_> {
         if let Some(prompt) = self.mission_prompt {
             crate::ui::mission::draw_prompt(&mut self.machine.hd, prompt.accept, prompt.marines);
         }
-
-        self.present(&window, &layout);
     }
 
     /// Показать кадр: ZX-кадр 256x192 целым множителем `l.scale` по центру
