@@ -156,36 +156,47 @@ impl Shop {
 
         // ——— Панель корабля справа ———
         if g.panel_w > 0 {
+            /// Строка панели: заголовок/текст одним цветом либо пара
+            /// «подпись — значение», где подпись голубая, а значение белое.
+            enum Row {
+                Text(String, u32),
+                Pair(String, String),
+            }
+
             let ph = (g.content_bottom - g.list_y).max(1) as usize;
-            let px = g.panel_x + 2 * ch;
+            // Подписи начинаются на знакоместо левее значений, чтобы
+            // «Energy Bomb» не сливалось со своим значением.
+            let px = g.panel_x + ch;
+            let label_w = 12;
+            let value_x = px + label_w * ch;
             // Ширина панели в символах (за вычетом рамки и боковых отступов).
             let pch = (g.panel_w as i32 / ch - 4).max(1) as usize;
             let step = line + 2 * ts as i32;
-            let mut texts: Vec<(String, u32)> = vec![
-                ("Your ship".to_string(), TEXT),
-                (
-                    format!("{:<9}{}/{} LY", "Fuel", fmt_fuel(self.fuel), fmt_fuel(FUEL_MAX)),
-                    TEXT_DIM,
+            let mut rows = vec![
+                Row::Text("Your ship".to_string(), TEXT),
+                Row::Pair(
+                    "Fuel".to_string(),
+                    format!("{}/{} LY", fmt_fuel(self.fuel), fmt_fuel(FUEL_MAX)),
                 ),
-                (
-                    format!("{:<9}{}/{}", "Missiles", self.missiles, MISSILES_MAX),
-                    TEXT_DIM,
+                Row::Pair(
+                    "Missiles".to_string(),
+                    format!("{}/{}", self.missiles, MISSILES_MAX),
                 ),
-                (
+                Row::Pair("Energy Bomb".to_string(), self.energy_bomb_text(mem)),
+                Row::Pair(
+                    "Cargo".to_string(),
                     format!(
-                        "{:<9}{}/{} T",
-                        "Cargo",
+                        "{}/{} t",
                         self.cargo_cap.saturating_sub(self.free_cargo),
                         self.cargo_cap
                     ),
-                    TEXT_DIM,
                 ),
-                ("Lasers".to_string(), TEXT),
+                Row::Text("Lasers".to_string(), TEXT),
             ];
             for (i, m) in MOUNTS.iter().enumerate() {
-                texts.push((
-                    format!("{:<7}{}", m, laser_name(self.lasers[i])),
-                    TEXT_DIM,
+                rows.push(Row::Pair(
+                    m.to_string(),
+                    laser_name(self.lasers[i]).to_string(),
                 ));
             }
             // Описание выбранного/наведённого товара; длинные подсказки
@@ -193,21 +204,27 @@ impl Shop {
             if let Some(i) = self.hover.or(Some(self.cursor)) {
                 if let Some(&number) = self.rows.get(i) {
                     let item = &ITEMS[(number - 1) as usize];
-                    texts.push((String::new(), TEXT_DIM));
-                    texts.push((item.name.to_string(), TEXT));
-                    texts.push((
-                        format!("{} CR", fmt_tenths(self.price(mem, number))),
+                    rows.push(Row::Text(String::new(), TEXT_DIM));
+                    rows.push(Row::Text(item.name.to_string(), TEXT));
+                    rows.push(Row::Text(
+                        format!("{} Cr", fmt_tenths(self.price(mem, number))),
                         PRICE_FG,
                     ));
                     for l in wrap(item.desc, pch) {
-                        texts.push((l, TEXT_DIM));
+                        rows.push(Row::Text(l, TEXT_DIM));
                     }
                 }
             }
             f.set_clip(g.panel_x, g.list_y, g.panel_w, ph);
             let mut py = g.list_y + 2 * ts as i32;
-            for (s, c) in &texts {
-                f.draw_text(font, px, py, s, *c, ts);
+            for row in &rows {
+                match row {
+                    Row::Text(s, c) => f.draw_text(font, px, py, s, *c, ts),
+                    Row::Pair(label, value) => {
+                        f.draw_text(font, px, py, label, TEXT_DIM, ts);
+                        f.draw_text(font, value_x, py, value, TEXT, ts);
+                    }
+                }
                 py += step;
             }
             f.clear_clip();

@@ -2,7 +2,7 @@
 
 use super::Shop;
 use super::items::{
-    CARGO_BAY_ITEM, LIST_MAX, SUPER_LASER_ITEM, SUPER_LASER_TECH, TOAST_FRAMES,
+    CARGO_BAY_ITEM, ENERGY_BOMB_ITEM, LIST_MAX, SUPER_LASER_ITEM, SUPER_LASER_TECH, TOAST_FRAMES,
 };
 use super::layout::{
     FLAG_BASE, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
@@ -19,6 +19,7 @@ impl Shop {
         self.cash = cash2 * 10000 + cash1;
         self.fuel = mem[p + OFF_FUEL];
         self.missiles = mem[p + OFF_MISSILES];
+        self.energy_bombs = self.units(mem, ENERGY_BOMB_ITEM);
         self.free_cargo = mem[p + OFF_FREE_CARGO];
         self.tech = mem[p + OFF_TECH];
         for (i, l) in self.lasers.iter_mut().enumerate() {
@@ -61,6 +62,18 @@ impl Shop {
     /// Предел одинаковых устройств: 1 у Mk III, 4 у Mk IV.
     pub(super) fn max_units(&self, mem: &[u8]) -> u8 {
         equipment::max_units(self.cobra_mk4(mem))
+    }
+
+    /// Строка Energy Bomb для панели корабля: у Mk III — `Yes`/`No`,
+    /// у Mk IV — количество из `PilotEnergyBomb` и предел (`2/4`).
+    pub(super) fn energy_bomb_text(&self, mem: &[u8]) -> String {
+        if self.cobra_mk4(mem) {
+            format!("{}/{}", self.energy_bombs, self.max_units(mem))
+        } else if self.energy_bombs == 0 {
+            "No".to_string()
+        } else {
+            "Yes".to_string()
+        }
     }
 
     /// Сколько устройств товара `number` уже установлено.

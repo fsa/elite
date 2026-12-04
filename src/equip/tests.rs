@@ -2,8 +2,8 @@
 
 use super::Shop;
 use super::items::{
-    CARGO_BAY_ITEM, ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS, PRICE_CHARS,
-    SUPER_LASER_ITEM, SUPER_LASER_TYPE, TOAST_FRAMES, laser_name,
+    CARGO_BAY_ITEM, ENERGY_BOMB_ITEM, ESCAPE_POD_ITEM, FUEL_MAX, MISSILES_MAX, NAME_CHARS,
+    PRICE_CHARS, SUPER_LASER_ITEM, SUPER_LASER_TYPE, TOAST_FRAMES, laser_name,
 };
 use super::layout::{
     KLADOV_SHOP, OFF_CASH1, OFF_CASH2, OFF_COBRA, OFF_FREE_CARGO, OFF_FUEL, OFF_LASERS,
@@ -518,6 +518,30 @@ fn cobra_mk4_allows_four_flags() {
         assert_eq!(cash_of(&mem), after);
         assert_eq!(mem[dock], 0xFC);
     }
+}
+
+/// Панель корабля показывает Energy Bomb: у Mk III — только наличие,
+/// у Mk IV — количество и предел (до четырёх).
+#[test]
+fn ship_panel_shows_energy_bomb_status_and_count() {
+    let (mut shop, mut mem) = opened();
+    assert_eq!(shop.energy_bomb_text(&mem), "No");
+    shop.buy_number(&mut mem, ENERGY_BOMB_ITEM);
+    assert_eq!(shop.energy_bomb_text(&mem), "Yes");
+    assert_eq!(shop.units(&mem, ENERGY_BOMB_ITEM), 1);
+    // На Mk III второй заряд купить нельзя.
+    let after = cash_of(&mem);
+    shop.buy_number(&mut mem, ENERGY_BOMB_ITEM);
+    assert_eq!(shop.toast_text(), Some("Energy Bomb already fitted"));
+    assert_eq!(cash_of(&mem), after);
+
+    let (mut shop, mut mem) = opened_cobra(0xFD);
+    assert_eq!(shop.energy_bomb_text(&mem), "0/4");
+    for n in 1..=4u8 {
+        shop.buy_number(&mut mem, ENERGY_BOMB_ITEM);
+        assert_eq!(shop.energy_bomb_text(&mem), format!("{n}/4"));
+    }
+    assert!(shop.fitted[ENERGY_BOMB_ITEM as usize]);
 }
 
 /// ECM после стыковки хранится как `0x7F` (бит 7 снят). Покупки сохраняют

@@ -59,6 +59,8 @@ pub(super) const SUPER_LASER_TECH: u8 = 14;
 /// Номер товара «Escape Pod». Его флаг определяет цвет полос кокпита.
 #[allow(dead_code)] // используют тесты
 pub(super) const ESCAPE_POD_ITEM: u8 = 8;
+/// Номер товара «Energy Bomb» (`PilotEnergyBomb`).
+pub(super) const ENERGY_BOMB_ITEM: u8 = 9;
 
 /// Крепления лазера: `pilot+41+индекс` (PilotFrontLaser и далее).
 pub(super) const MOUNTS: [&str; 4] = ["Front", "Rear", "Left", "Right"];

@@ -93,6 +93,8 @@ pub struct Shop {
     cash: u32,
     fuel: u8,
     missiles: u8,
+    /// Заряды `PilotEnergyBomb` (у Mk III — 0 или 1, у Mk IV — до 4).
+    energy_bombs: u8,
     free_cargo: u8,
     cargo_cap: u8,
     tech: u8,
@@ -129,6 +131,7 @@ impl Shop {
             cash: 0,
             fuel: 0,
             missiles: 0,
+            energy_bombs: 0,
             free_cargo: 0,
             cargo_cap: 0,
             tech: 0,
