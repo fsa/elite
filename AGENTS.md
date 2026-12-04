@@ -19,7 +19,7 @@
 - 3D-рендеринг: `docs/architecture/rendering.md`
 - Заставка и её поведение: `docs/architecture/splash-screen.md`
 - Геометрия кораблей и извлечение данных: `docs/architecture/ship-data.md`
-- Интеграция с Z80 и переключение экранов: `docs/architecture/game-integration.md`
+- Интеграция с Z80 и переключение экранов: `docs/architecture/game-integration.md` (индекс; тематические страницы — в `docs/architecture/game-integration/`)
 
 Не загружай всю документацию без необходимости: сначала определи, какой подсистемы касается задача, и прочитай соответствующий документ.
 
