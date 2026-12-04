@@ -100,7 +100,7 @@ impl App<'_> {
     /// В паузе ни одна клавиша не должна уходить в замороженный эмулятор.
     fn clear_pause_input(&mut self) {
         self.matrix = [[false; 5]; 8];
-        self.kempston = [false; 5];
+        self.kempston = [false; 4];
         self.pending_key = None;
         self.machine.release_all_keys();
         self.machine.release_joystick();

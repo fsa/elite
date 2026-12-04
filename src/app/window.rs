@@ -149,7 +149,7 @@ impl ApplicationHandler for App<'_> {
             WindowEvent::Focused(false) => {
                 // При потере фокуса не «залипаем» на нажатых клавишах.
                 self.matrix = [[false; 5]; 8];
-                self.kempston = [false; 5];
+                self.kempston = [false; 4];
                 self.ctrl = false;
                 self.alt = false;
                 self.cancel_speed_hold();

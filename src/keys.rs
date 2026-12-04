@@ -100,14 +100,16 @@ pub(crate) fn digit_of(code: KeyCode) -> Option<u8> {
     })
 }
 
-/// Бит джойстика Kempston: курсорные клавиши — направления, правая Ctrl — огонь.
+/// Бит джойстика Kempston: курсорные клавиши — направления.
+///
+/// Кнопки огня нет: в оригинале огонь — это `A` в матрице ZX. Правая Ctrl
+/// раньше дублировала его через бит 4 Kempston, но была лишней и убрана.
 pub(crate) fn kempston_bit(code: KeyCode) -> Option<u8> {
     Some(match code {
         KeyCode::ArrowRight => 0,
         KeyCode::ArrowLeft => 1,
         KeyCode::ArrowDown => 2,
         KeyCode::ArrowUp => 3,
-        KeyCode::ControlRight => 4,
         _ => return None,
     })
 }

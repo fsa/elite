@@ -354,8 +354,8 @@ struct App<'a> {
     /// нативного вида кабины. Автооткрытие нативного вида при этом
     /// подавляется до явного возврата по `F1`-`F4`.
     flight_emulator: bool,
-    /// Состояние джойстика Kempston (5 бит).
-    kempston: [bool; 5],
+    /// Состояние джойстика Kempston (4 направления, без кнопки огня).
+    kempston: [bool; 4],
     ctrl: bool,
     /// Зажата ли Alt (для переключения полного экрана по Alt+Enter).
     alt: bool,
@@ -478,7 +478,7 @@ impl<'a> App<'a> {
             pending_flight: None,
             pending_launch: false,
             flight_emulator: false,
-            kempston: [false; 5],
+            kempston: [false; 4],
             ctrl: false,
             alt: false,
             speed_multiplier: 1,

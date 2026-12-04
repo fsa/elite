@@ -198,9 +198,9 @@ use crate::world::{
             );
             assert!(seen.insert((row, bit)), "дубликат позиции {row},{bit}");
         }
-        // Kempston: стрелки и правая Ctrl.
+        // Kempston: только стрелки. Огонь в оригинале — `A` в матрице ZX.
         assert_eq!(kempston_bit(KeyCode::ArrowRight), Some(0));
-        assert_eq!(kempston_bit(KeyCode::ControlRight), Some(4));
+        assert_eq!(kempston_bit(KeyCode::ControlRight), None);
         assert_eq!(kempston_bit(KeyCode::Space), None);
     }
 
@@ -1762,6 +1762,86 @@ use crate::world::{
         app.finish_pending_station_native();
         assert!(app.station_native, "L не забрал управление у эмулятора");
         assert!(!app.station_emulator, "L оставил эмулятор активным");
+    }
+
+    /// На станции в режиме эмулятора стрелки двигают курсор родной карты.
+    /// Оригинал читает направление из матрицы (`N`/`M`/`X`/`S`), поэтому
+    /// стрелки дублируются в неё, но в Kempston на станции не уходят.
+    #[test]
+    fn station_emulator_arrows_move_z80_map_cursor() {
+        let opts = test_options();
+        let mut app = App::new(boot(), &opts);
+        app.machine.intro_seen = false;
+        app.machine.mem[flight::Z80_IND_DANGER] = 0;
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0x0B;
+        app.close_status();
+        app.sync_state();
+        app.handoff_to_emulator();
+        assert!(app.station_emulator, "подготовка: эмулятор не активен");
+
+        // Z80 показывает карту галактики.
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_GALAXY_MAP;
+        let (m_row, m_bit) = matrix_pos(KeyCode::KeyM).expect("M в матрице");
+        app.key_event(KeyCode::ArrowRight, true, false);
+        app.apply_input();
+        assert_eq!(
+            app.machine.keyboard[m_row] & (1 << m_bit),
+            0,
+            "стрелка вправо не нажала M для курсора карты"
+        );
+        assert_ne!(
+            app.machine.kempston & 0x01,
+            0,
+            "на экране эмулятора Kempston должен уходить игре"
+        );
+
+        app.key_event(KeyCode::ArrowRight, false, false);
+        app.apply_input();
+        assert_ne!(
+            app.machine.keyboard[m_row] & (1 << m_bit),
+            0,
+            "M осталась зажатой после отпускания стрелки"
+        );
+
+        // Прямые клавиши оригинала тоже доходят до курсора: на локальной
+        // карте `N` — это движение влево.
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_LOCAL_MAP;
+        let (n_row, n_bit) = matrix_pos(KeyCode::KeyN).expect("N в матрице");
+        app.key_event(KeyCode::KeyN, true, false);
+        app.apply_input();
+        assert_eq!(
+            app.machine.keyboard[n_row] & (1 << n_bit),
+            0,
+            "N не дошла до курсора локальной карты"
+        );
+        app.key_event(KeyCode::KeyN, false, false);
+
+        // Вне карты на экране эмулятора в Z80 уходят все клавиши матрицы,
+        // включая управление кораблём, и Kempston. Экраны оригинала сами
+        // решают, что из этого использовать.
+        app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_PILOT_INFO;
+        let (s_row, s_bit) = matrix_pos(KeyCode::KeyS).expect("S в матрице");
+        app.key_event(KeyCode::KeyS, true, false);
+        app.apply_input();
+        assert_eq!(
+            app.machine.keyboard[s_row] & (1 << s_bit),
+            0,
+            "S не дошла до Z80 на экране эмулятора"
+        );
+        app.key_event(KeyCode::KeyS, false, false);
+
+        app.key_event(KeyCode::ArrowRight, true, false);
+        app.apply_input();
+        assert_ne!(
+            app.machine.kempston & 0x01,
+            0,
+            "вне карты Kempston всё равно должен уходить игре"
+        );
+        assert_ne!(
+            app.machine.keyboard[m_row] & (1 << m_bit),
+            0,
+            "стрелка нажала M вне карты"
+        );
     }
 
     /// Цифры 1-4 в полёте под картой — переходы к видам, а не сырой ввод в Z80.
@@ -4503,7 +4583,7 @@ use crate::world::{
         assert!(app.station_native, "подготовка: станция не в нативном режиме");
 
         app.matrix[1][1] = true; // S
-        app.kempston = [true, true, true, true, true];
+        app.kempston = [true, true, true, true];
         app.pending_key = None;
 
         app.apply_input();

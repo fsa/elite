@@ -1859,9 +1859,18 @@ impl App<'_> {
             return;
         }
         let controls = self.ship_controls_allowed();
+        let map_cursor = self.z80_map_cursor_allowed();
+        // На экране эмулятора в игру уходят все 40 клавиш матрицы ZX и
+        // Kempston: что из них нужно, решает сам оригинал по своему экрану.
+        // В нативных режимах остаётся прежняя фильтрация управления кораблём.
+        let emulator_screen = self.emulator_screen_active();
         for (row, bits) in self.matrix.iter().enumerate() {
             for (bit, &down) in bits.iter().enumerate() {
-                if down && (controls || !SHIP_CONTROL_KEYS.contains(&(row, bit as u8))) {
+                if down
+                    && (emulator_screen
+                        || controls
+                        || !SHIP_CONTROL_KEYS.contains(&(row, bit as u8)))
+                {
                     self.machine.set_key(row, bit as u8, true);
                 }
             }
@@ -1872,29 +1881,44 @@ impl App<'_> {
             self.machine.set_key(row, bit, true);
         }
         for (bit, &down) in self.kempston.iter().enumerate() {
-            if controls {
+            if controls || emulator_screen {
                 self.machine.set_kempston(bit as u8, down);
             }
         }
-        if !controls {
+        if !controls && !map_cursor {
             return;
         }
-        // Дублируем джойстик на те же клавиши, чтобы стрелки и RightCtrl работали.
+        // Дублируем стрелки на те же клавиши матрицы, чтобы они двигали
+        // корабль в полёте и курсор родной карты на экране эмулятора.
         if self.kempston[0] {
-            self.machine.set_key(7, 2, true); // вправо
+            self.machine.set_key(7, 2, true); // вправо (M)
         }
         if self.kempston[1] {
-            self.machine.set_key(7, 3, true); // влево
+            self.machine.set_key(7, 3, true); // влево (N)
         }
         if self.kempston[2] {
-            self.machine.set_key(0, 2, true); // вниз
+            self.machine.set_key(0, 2, true); // вниз (X)
         }
         if self.kempston[3] {
-            self.machine.set_key(1, 1, true); // вверх
+            self.machine.set_key(1, 1, true); // вверх (S)
         }
-        if self.kempston[4] {
-            self.machine.set_key(1, 0, true); // огонь
+    }
+
+    /// Открыта ли на экране эмулятора родная карта галактики.
+    ///
+    /// Оригинал берёт направление курсора из `ControlKeyMove` (`N`/`M`/`X`/`S`),
+    /// а не из Kempston. Поэтому на таком экране стрелки нужно дополнительно
+    /// дублировать в матрицу ZX, иначе они не двигают курсор.
+    fn z80_map_cursor_allowed(&self) -> bool {
+        if !self.emulator_screen_active() {
+            return false;
         }
+        let screen = self
+            .machine
+            .mem
+            .get(flight::Z80_WHAT_ON_SCREEN)
+            .copied();
+        screen == Some(flight::Z80_SCREEN_GALAXY_MAP) || screen == Some(flight::Z80_SCREEN_LOCAL_MAP)
     }
 
     /// Разрешено ли управление кораблём: нативный вид полёта или экран
