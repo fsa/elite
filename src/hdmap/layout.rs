@@ -22,8 +22,6 @@ pub(super) const CURSOR: u32 = 0xFF00_FF00;
 pub(super) const RANGE: u32 = 0xFF60_A0C0;
 /// Текст.
 pub(super) const TEXT: u32 = 0xFFE0_E8F0;
-/// Приглушённый текст.
-pub(super) const TEXT_DIM: u32 = 0xFF80_9098;
 
 /// Минимальный зум — вся галактика.
 pub(super) const ZOOM_MIN: f32 = 1.0;
@@ -83,7 +81,10 @@ pub(super) fn view(w: u32, h: u32) -> View {
     let inner_w = (w as i32 - 2 * inner_x).max(1);
     // Ниже ячейки — белый разделитель, затем поле галактики.
     let top = header_y + header_h + frame;
-    let panel_h = line * 3 + 8 * text as i32;
+    // Четыре строки текста, отступ сверху/снизу по `4 * text` и промежутки
+    // между строками по 2 пикселя: высота подобрана так, чтобы нижняя строка
+    // была на том же расстоянии от рамки, что и верхняя.
+    let panel_h = line * 4 + 8 * text as i32 + 6;
     // Панель — такая же ячейка таблицы, но снизу: белый разделитель над ней
     // и внешняя рамка вокруг. Поле заканчивается перед разделителем.
     let panel_y = (h as i32 - margin - frame - panel_h).max(top + frame);

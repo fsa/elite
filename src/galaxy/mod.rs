@@ -41,7 +41,7 @@ pub use math::{distance_to_cursor_ly, fuel_to_cursor, jump_radius, nearest};
 #[cfg(test)]
 pub use math::{distance2, fuel_for_distance, game_sqrt};
 pub use model::{GalaxyLayout, KLADOV_GALAXY, Metric, Planet, planets};
-pub use name::{color, name};
+pub use name::{color, display_name, name};
 
 #[cfg(test)]
 mod tests;

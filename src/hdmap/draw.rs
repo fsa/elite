@@ -109,48 +109,56 @@ impl Map {
         let tx0 = inner_x + ((inner_w - tw) / 2).max(0);
         f.draw_text(font, tx0, l.title_y, &title, HEADER_TEXT, ts);
 
-        // Панель внизу — ячейка таблицы с чёрным фоном: сверху её отделяет
-        // белый разделитель, остальные края — внешняя рамка экрана.
+        // Панель внизу — такая же красная ячейка, как шапка: сверху её
+        // отделяет белый разделитель, остальные края — внешняя рамка экрана.
         let panel_bottom = (f.height as i32 - l.margin - l.frame).max(l.panel_y);
         let panel_h = panel_bottom - l.panel_y;
         let py = l.panel_y;
-        f.fill_rect(inner_x, py, inner_w as usize, panel_h.max(0) as usize, BG);
+        f.fill_rect(inner_x, py, inner_w as usize, panel_h.max(0) as usize, HEADER_BG);
         let tx = inner_x + 8 * ts as i32;
         let mut ty = py + 4 * ts as i32;
         // Текущая планета (система, где находится корабль).
         if let Some(i) = sys {
-            let s = format!("CURRENT  {:<8}", self.name_of(i));
-            f.draw_text(font, tx, ty, &s, SYS_RING, ts);
+            let s = format!("{:<12}{}", "Current", self.name_of(i));
+            f.draw_text(font, tx, ty, &s, HEADER_TEXT, ts);
         }
-        ty += line + 2;
-        // Планета назначения (цель курсора/гиперпрыжка).
+        // Планета назначения (цель курсора/гиперпрыжка) — только если это
+        // другая планета, а не текущая система. Данные занимают две строки;
+        // пустые строки сохраняются, чтобы подсказки не прыгали вверх.
         if let Some(i) = near {
-            let p = &self.planets[i];
-            // Цветной маркер планеты рядом с именем.
-            f.fill_rect(
-                tx,
-                ty,
-                (6 * ts) as usize,
-                line as usize,
-                galaxy::color(p.state),
-            );
-            let s = format!(
-                "DEST     {:<8} {:>4.1} LY",
-                self.name_of(i),
-                self.distance_to_cursor()
-            );
-            f.draw_text(font, tx + 8 * ts as i32, ty, &s, NEAR_RING, ts);
+            if Some(i) != sys {
+                let info = self.info_of(i);
+                ty += line + 2;
+                let s = format!(
+                    "{:<12}{:<8} {:>4.1} LY  Tech. Level {}",
+                    "Destination",
+                    self.name_of(i),
+                    self.distance_to_cursor(),
+                    info.tech_level
+                );
+                f.draw_text(font, tx, ty, &s, HEADER_TEXT, ts);
+                ty += line + 2;
+                let s = format!(
+                    "{:<12}{:<18}{:<10}{}",
+                    "Government",
+                    info.government,
+                    "Economy",
+                    info.economy
+                );
+                f.draw_text(font, tx, ty, &s, HEADER_TEXT, ts);
+            }
         }
-        ty += line + 2;
+        // Последняя строка — подсказки — всегда внизу панели.
+        ty = py + 4 * ts as i32 + 3 * (line + 2);
         if self.searching {
-            let s = format!("FIND: {}_", self.search_query());
-            f.draw_text(font, tx, ty, &s, CURSOR, ts);
+            let s = format!("Find: {}_", self.search_query());
+            f.draw_text(font, tx, ty, &s, HEADER_TEXT, ts);
         } else {
             let help = format!(
                 "B: current  R: find  D: nearest  I/O: scale  +/-: zoom x{:.2}",
                 self.zoom()
             );
-            f.draw_text(font, tx, ty, &help, TEXT_DIM, ts);
+            f.draw_text(font, tx, ty, &help, HEADER_TEXT, ts);
         }
 
         // Белая рамка вокруг всего экрана и разделитель под шапкой. Рисуется

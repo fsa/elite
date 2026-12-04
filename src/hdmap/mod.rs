@@ -300,9 +300,17 @@ impl Map {
         .map(|p| p.index)
     }
 
-    /// Имя планеты по её номеру.
+    /// Имя планеты по её номеру — в том виде, как его печатает оригинал
+    /// (`LAVE` -> `Lave`). Для поиска по-прежнему используется исходное имя
+    /// капсом (см. [`Self::find_planet`]).
     pub fn name_of(&self, index: usize) -> String {
-        galaxy::name(self.planets[index].state, &self.digraphs)
+        galaxy::display_name(self.planets[index].state, &self.digraphs)
+    }
+
+    /// Данные планеты по её номеру — те же, что показывает экран информации
+    /// о планете.
+    pub fn info_of(&self, index: usize) -> crate::sysinfo::Info {
+        crate::sysinfo::info_from_state(self.planets[index].state, "", 0)
     }
 
     /// Координаты системы `(x, y_raw)` выбранной курсором планеты.

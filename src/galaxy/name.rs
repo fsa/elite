@@ -26,6 +26,17 @@ pub fn name(state: [u8; 6], digraphs: &[u8]) -> String {
     out
 }
 
+/// Имя планеты в том виде, как его печатает оригинал: первая буква заглавная,
+/// остальные — строчные (`LAVE` -> `Lave`).
+pub fn display_name(state: [u8; 6], digraphs: &[u8]) -> String {
+    let raw = name(state, digraphs);
+    let mut chars = raw.chars();
+    match chars.next() {
+        Some(first) => first.to_ascii_uppercase().to_string() + &chars.as_str().to_ascii_lowercase(),
+        None => String::new(),
+    }
+}
+
 /// Постоянный цвет планеты на карте галактики.
 ///
 /// Цвет выводится из тех же данных, что и имя: на каждом шаге прокрутки

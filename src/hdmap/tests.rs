@@ -32,8 +32,8 @@ fn open_builds_galaxy_and_centers_cursor_on_system() {
     assert!(map.active);
     assert_eq!(map.planets.len(), galaxy::COUNT);
     assert_eq!((map.cursor_x, map.cursor_y_raw), (20, 173));
-    assert_eq!(map.name_of(7), "LAVE");
-    assert_eq!(map.name_of(204), "ORESQU");
+    assert_eq!(map.name_of(7), "Lave");
+    assert_eq!(map.name_of(204), "Oresqu");
     assert_eq!(map.nearest_index(), Some(7));
     // Номер галактики показывается как 1..8.
     assert_eq!(map.galaxy_number(), 3);
@@ -430,8 +430,8 @@ fn draw_frames_screen_and_red_title_cell() {
         }
     }
     assert!(title_px > 0, "заголовок не нарисован белым");
-    // Нижняя панель — ячейка таблицы с чёрным фоном: сверху белый
-    // разделитель, внутри чёрная заливка.
+    // Нижняя панель — такая же красная ячейка таблицы, как шапка: сверху
+    // белый разделитель, внутри красная заливка.
     assert_eq!(
         at(&f, w / 2, l.panel_y - l.frame),
         FRAME,
@@ -439,8 +439,8 @@ fn draw_frames_screen_and_red_title_cell() {
     );
     assert_eq!(
         at(&f, l.margin + l.frame + 1, l.panel_y + 1),
-        BG,
-        "фон нижней панели не чёрный"
+        HEADER_BG,
+        "фон нижней панели не красный"
     );
 }
 
