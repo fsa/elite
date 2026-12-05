@@ -1,6 +1,6 @@
 [package]
 name = "Elite"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 
 [features]
@@ -17,7 +17,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 # Стандартные пользовательские каталоги (data_dir) с явными вендором FSA и
 # приложением Elite: путь не зависит от текущего рабочего каталога.
 dirs = "7"
-rfd = "0.17.2"
+rfd = "0.18.0"
 # Кросс-платформенный бэкенд на Linux при явном выборе `audio-cpal` (ALSA).
 cpal = { version = "0.18", optional = true }
 # Оконный слой — только нативный Wayland.  Клавиши берём как `physical_key`
