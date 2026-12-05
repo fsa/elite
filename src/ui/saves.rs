@@ -141,7 +141,7 @@ pub(crate) fn draw_save_prompt(frame: &mut Frame, prompt: &SavePrompt) {
         ZX_FONT,
         x,
         help_y,
-        "TAB: FIELD  ENTER: NEXT/SAVE",
+        "Tab: Field  Enter: Next/Save",
         GREY,
         scale,
     );
@@ -149,7 +149,7 @@ pub(crate) fn draw_save_prompt(frame: &mut Frame, prompt: &SavePrompt) {
         ZX_FONT,
         x,
         row_y(help_y, c, 1),
-        "ESC: CANCEL  NAME: A-Z SPACE",
+        "Esc: Cancel  Name: A-Z Space",
         GREY,
         scale,
     );
@@ -157,7 +157,7 @@ pub(crate) fn draw_save_prompt(frame: &mut Frame, prompt: &SavePrompt) {
         ZX_FONT,
         x,
         row_y(help_y, c, 2),
-        "COMMENT: ASCII 20-7E",
+        "Comment: ASCII 20-7E",
         GREY,
         scale,
     );
@@ -189,14 +189,14 @@ fn draw_confirmation(
         .map(|e| truncate(&e.comment, crate::storage::COMMENT_LEN))
         .unwrap_or_default();
     let (title, action) = if list.confirm_delete {
-        ("DELETE SAVE?", "Y DELETE  N KEEP  ESC CANCEL")
+        ("Delete Save?", "Y: Delete  N: Keep  Esc: Cancel")
     } else {
-        ("OVERWRITE SAVE?", "Y OVERWRITE  N KEEP  ESC CANCEL")
+        ("Overwrite Save?", "Y: Overwrite  N: Keep  Esc: Cancel")
     };
     let lines = [
         title.to_string(),
-        format!("NAME: {name}"),
-        format!("COMMENT: {comment}"),
+        format!("Pilot Name: {name}"),
+        format!("Comment: {comment}"),
         action.to_string(),
     ];
     let chars = lines
@@ -245,9 +245,9 @@ fn draw_entries_table(
     let comment_x = name_x + (crate::storage::NAME_LEN + 1) as i32 * c;
     let date_x = comment_x + (crate::storage::COMMENT_LEN + 1) as i32 * c;
 
-    frame.draw_text(ZX_FONT, name_x, header_y, "NAME", LABEL, scale);
-    frame.draw_text(ZX_FONT, comment_x, header_y, "COMMENT", LABEL, scale);
-    frame.draw_text(ZX_FONT, date_x, header_y, "DATE & TIME", LABEL, scale);
+    frame.draw_text(ZX_FONT, name_x, header_y, "Name", LABEL, scale);
+    frame.draw_text(ZX_FONT, comment_x, header_y, "Comment", LABEL, scale);
+    frame.draw_text(ZX_FONT, date_x, header_y, "Saved At", LABEL, scale);
 
     let first_row = row_y(header_y, c, 1);
     let total_rows = ((frame.height as i32 - 2 * border(c)).max(0) / c).max(1) as usize;
@@ -276,8 +276,8 @@ fn draw_entries_table(
         }
         let color = if selected { WHITE } else { FRAME };
         if new_slot && item == 0 {
-            frame.draw_text(ZX_FONT, name_x, y, "NEW SAVE", color, scale);
-            frame.draw_text(ZX_FONT, comment_x, y, "CREATE NEW SLOT", color, scale);
+            frame.draw_text(ZX_FONT, name_x, y, "New Save", color, scale);
+            frame.draw_text(ZX_FONT, comment_x, y, "Create New Slot", color, scale);
             continue;
         }
         let entry = &list.entries[item - extra];
@@ -336,8 +336,8 @@ pub(crate) fn draw_load_list(frame: &mut Frame, list: &LoadList) {
         frame,
         list,
         LIST_TITLE,
-        "ENTER LOAD  E EXPORT  I IMPORT",
-        "DEL DELETE  ESC CLOSE",
+        "Enter: Load  E: Export  I: Import",
+        "Del: Delete  Esc: Close",
         false,
     );
 }
@@ -349,8 +349,8 @@ pub(crate) fn draw_save_choice(frame: &mut Frame, list: &LoadList) {
         frame,
         list,
         PROMPT_TITLE,
-        "ENTER NEW/OVERWRITE  N NEW",
-        "UP DOWN SELECT  ESC CANCEL",
+        "Enter: New/Overwrite  N: New",
+        "Up/Down: Select  Esc: Cancel",
         true,
     );
 }

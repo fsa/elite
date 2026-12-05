@@ -19,10 +19,10 @@ const DIM: u32 = 0xFF80_8080;
 /// Подсветка выбранной строки, как в списке рынка.
 const SELECT_BG: u32 = 0xFF00_5458;
 
-const TITLE: &str = "ELITE - PAUSED";
+const TITLE: &str = "Paused";
 /// Индекс пункта «SAVE» в списке; на заставке он недоступен.
 const SAVE_ITEM: usize = 1;
-const ITEMS: [&str; 4] = ["1  RESUME", "2  SAVE", "3  LOAD", "4  QUIT GAME"];
+const ITEMS: [&str; 4] = ["1  Resume", "2  Save", "3  Load", "4  Quit Game"];
 
 /// Прямоугольник панели в пикселях HD-слоя. Нужен тестам.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
