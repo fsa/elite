@@ -38,6 +38,10 @@
 
 Если в задаче явно указано посмотреть исходный код игры, то он находится в папке kladov в корне проекта. Это готовый AI-разбор кода игры из kladov.snapshot. Если во время разборки выявлены недостатки (неверная трактовка, ошибки и прочее), сообщай об этом человеку. Вносить туда изменения без явного на то указания нельзя!
 
-## Запуск тестов
+## Тесты
 
-Не трать время на тесты. Их нужно делать перед коммитом и решать проблемы или тогда, когда есть какие-то проблемы при сборке. Нельзя делать коммит если тесты не проходят. Нужно спрашивать у пользователя что делать.
+- Test files are located in the `tests/` directory.
+- Do not read test files unless explicitly necessary.
+- Do not modify existing tests unless the task requires it.
+- Run `cargo test` to verify changes.
+- Prefer adding integration tests over inline unit tests.
