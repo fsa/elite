@@ -99,6 +99,9 @@ fn tick_positions(mem: &[u8]) -> TickPositions {
 }
 use self::transition::{StationKind, TransitionState};
 
+/// Длительность нативной вспышки энергетической бомбы.
+const BOMB_FLASH_DURATION: f32 = 0.96;
+
 mod combat;
 mod explosions;
 mod memory;
@@ -215,6 +218,10 @@ pub struct Flight {
     /// Включено устройство невидимости: фон окна рисуется тёмно-синим.
     /// Читается из `CloakingDeviceOn` (`0xD041`) через снимок Z80.
     cloak_active: bool,
+    /// Оставшееся время вспышки энергетической бомбы (секунды).
+    bomb_flash: f32,
+    /// Последнее значение `EnergyBombUsed`, чтобы ловить фронт подрыва.
+    prev_energy_bomb_used: u8,
     /// Нативная анимация вылета/прыжка/стыковки вместо ZX-ролика.
     transition: TransitionState,
     /// Хвост гиперпрыжка: живая память уже сбросила флаги перехода, а снимок
@@ -277,6 +284,8 @@ impl Flight {
             system_color: 0,
             view_tint: None,
             cloak_active: false,
+            bomb_flash: 0.0,
+            prev_energy_bomb_used: 0,
             transition: TransitionState::new(),
             post_warp_view_hold: false,
             docking_blackout: false,
@@ -321,6 +330,8 @@ impl Flight {
         self.docking_blackout = false;
         self.view_tint = None;
         self.cloak_active = false;
+        self.bomb_flash = 0.0;
+        self.prev_energy_bomb_used = 0;
         self.combat.reset();
         self.explosions.reset();
         self.teleports.reset();
@@ -609,6 +620,22 @@ impl Flight {
         self.live_high_delta_speed = live_mem.get(Z80_HIGH_DELTA_SPEED).copied();
     }
 
+    /// Зафиксировать подрыв энергетической бомбы из живой памяти эмулятора.
+    ///
+    /// `EnergyBombUsed` (`0x9C95`) ставится в `UseEnergyBomb` перед собственной
+    /// вспышкой оригинала. Если ждать снимка, нативный эффект включится уже после
+    /// того, как ZX-вспышка отыграла в эмуляторе.
+    pub fn observe_live_energy_bomb(&mut self, mem: &[u8]) {
+        let energy_bomb_used = mem.get(memory::Z80_ENERGY_BOMB_USED).copied().unwrap_or(0);
+        if energy_bomb_used != 0 && self.prev_energy_bomb_used == 0 {
+            // Оригинал (`UseEnergyBomb`) 24 раза чередует атрибуты окна вида.
+            // Натурный экран атрибуты ZX не показывает, поэтому запускаем
+            // короткую нативную вспышку поверх окна.
+            self.bomb_flash = BOMB_FLASH_DURATION;
+        }
+        self.prev_energy_bomb_used = energy_bomb_used;
+    }
+
     /// Применить отсчёт и флаг тоннеля из переданной памяти.
     fn apply_transition_sync(&mut self, mem: &[u8]) {
         self.transition.sync_hyperspace(mem);
@@ -690,6 +717,10 @@ impl Flight {
             .copied()
             .unwrap_or(0)
             != 0;
+        // Флаг энергетической бомбы ловится из живой памяти в
+        // `observe_live_energy_bomb`: снимок может прийти слишком поздно или,
+        // наоборот, увидеть `0` пока живая память ещё в `UseEnergyBomb` и сбросить
+        // фронт. Поэтому здесь из снимка не читаем.
         for (mount, laser) in self.lasers.iter_mut().enumerate() {
             *laser = memory::laser_type(mem, mount);
         }
@@ -893,6 +924,9 @@ impl Flight {
         self.explosions.tick(dt);
         self.teleports.tick(dt);
         self.transition.tick(dt);
+        if self.bomb_flash > 0.0 {
+            self.bomb_flash = (self.bomb_flash - dt).max(0.0);
+        }
         // После гибели камера стоит: даже нулевая скорость даёт базовый шаг
         // `speed_b(0) == 1`, поэтому звёзды надо остановить явно.
         if self.game_over {

@@ -147,6 +147,10 @@ pub(super) const Z80_SHIELD_REAR: usize = 0x70EA;
 pub(super) const Z80_DAMAGE_FRONT_SHIELD: usize = 0x9CA3;
 /// `DamageRearShield` — то же для заднего щита.
 pub(super) const Z80_DAMAGE_REAR_SHIELD: usize = 0x9CA4;
+/// `EnergyBombUsed` (`0x9C95`): `UseEnergyBomb` ставит `1` при подрыве
+/// энергетической бомбы. Оригинал тут же проигрывает вспышку атрибутов и звук;
+/// нативный рендер по фронту этого флага запускает свой короткий визуальный эффект.
+pub(super) const Z80_ENERGY_BOMB_USED: usize = 0x9C95;
 /// `FlgObjNear` — оригинал обнуляет его в начале `MoveAllObjects` (`32 96 9C`)
 /// и взводит для каждого занятого слота из `oEnerg` (`sub_F916`).
 ///

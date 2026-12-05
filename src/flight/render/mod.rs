@@ -10,7 +10,7 @@ use crate::display::Frame;
 use crate::render3d::Screen;
 
 use super::messages::{docking_caption_visible, DOCKING_CAPTION};
-use super::palette::{BG, CLOAK_BG, VIEW_LABEL_COLOR};
+use super::palette::{BG, BOMB_FLASH_BG, CLOAK_BG, VIEW_LABEL_COLOR};
 use super::stars::star_count_for;
 use super::transition::StationKind;
 use super::view;
@@ -49,6 +49,23 @@ pub(super) fn draw(f: &mut Flight, frame: &mut Frame, geom: &CockpitGeom, font: 
             view.h as usize,
             CLOAK_BG,
         );
+    }
+    // Взрыв энергетической бомбы: короткие голубые вспышки поверх окна вида.
+    // По смыслу это как маскировка (заливка фона), но с миганием и без смены
+    // цвета объектов. Фаза считается от начала вспышки, чтобы первый кадр
+    // был голубым без задержки.
+    if f.bomb_flash > 0.0 && !f.in_animation_mode() && view.w > 0 && view.h > 0 {
+        let elapsed = super::BOMB_FLASH_DURATION - f.bomb_flash;
+        let phase = (elapsed / 0.04) as i32; // быстрые мигания, ~12.5 переключений/с
+        if phase % 2 == 0 {
+            frame.fill_rect(
+                view.x,
+                view.y,
+                view.w as usize,
+                view.h as usize,
+                BOMB_FLASH_BG,
+            );
+        }
     }
     // Плотность звёзд зависит от площади вида: на большом разрешении
     // исходных 16 точек недостаточно, экран выглядит пустым.
