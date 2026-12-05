@@ -329,11 +329,12 @@ fn draw_save_summary(
     let score = crate::rating::commander_score(save_data);
     let cash = crate::world::commander_cash_tenths(save_data, 0);
 
-    let rows: [(usize, &str, String); 29] = [
+    let rows: [(usize, &str, String); 30] = [
         (0x00, "Pilot Name", name),
         (0x0B, "Legal", format!("{legal} {}", legal_text(legal))),
         (0x0C, "Rating", format!("{rating} ({score})")),
-        (0x0F, "Hyperspace", hex_at(save_data, 0x0F, 3)),
+        (0x0F, "Hyperspace", hex_at(save_data, 0x0F, 2)),
+        (0x11, "Galactic Chart", format!("{}", b(0x11)+1)),
         (
             0x12,
             "Cash",
