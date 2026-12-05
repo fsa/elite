@@ -343,7 +343,7 @@ fn draw_save_summary(
         (0x18, "Cargo", hex_at(save_data, 0x18, 6)),
         (0x1E, "Cargo", hex_at(save_data, 0x1E, 6)),
         (0x24, "Cargo", hex_at(save_data, 0x24, 5)),
-        (0x28, "Cargo Bay", format!("{}t", b(0x28))),
+        (0x28, "Available Cargo Space", format!("{}t", b(0x28))),
         (0x29, "Front Laser", hex_at(save_data, 0x29, 1)),
         (0x2A, "Rear  Laser", hex_at(save_data, 0x2A, 1)),
         (0x2B, "Left  Laser", hex_at(save_data, 0x2B, 1)),
