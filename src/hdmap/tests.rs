@@ -179,6 +179,50 @@ fn frame_matches_cockpit_geometry() {
 
 /// На разных соотношениях сторон (16:9, 16:10, 4:3) поле не налезает
 /// на заголовок: его верх всегда ниже конца строки заголовка.
+/// Поиск по имени: точное совпадение/префикс/вхождение ставит курсор на
+/// найденную планету. В локальном масштабе (как по `O`) цель может быть вне
+/// кадра — тогда поиск сам переключает карту на всю галактику.
+#[test]
+fn search_moves_cursor_to_named_planet() {
+    let mut map = opened();
+    map.set_mode(MapMode::Local);
+    map.start_search();
+    for ch in "ORESQU".chars() {
+        map.search_push(ch);
+    }
+    assert_eq!(map.nearest_index(), Some(204));
+    assert_eq!(map.cursor(), (22, 217));
+    assert_eq!(map.mode(), MapMode::Galaxy);
+    map.confirm_search();
+    assert!(!map.is_searching());
+}
+
+/// Пустой/неподходящий запрос не ломает курсор, backspace обновляет результат.
+#[test]
+fn search_backspace_and_no_match_keep_cursor() {
+    let mut map = opened();
+    let before = map.cursor();
+    // Подбираем строку, которой нет ни в одном имени галактики.
+    let mut q = String::from("J");
+    while map.find_planet(&q).is_some() {
+        q.push('J');
+        assert!(q.len() < 20);
+    }
+    map.start_search();
+    for ch in q.chars() {
+        map.search_push(ch);
+    }
+    // Нет такой планеты — курсор остаётся на месте.
+    assert_eq!(map.cursor(), before);
+    for _ in 0..q.len() {
+        map.search_backspace();
+    }
+    // Запрос пустой, курсор не менялся.
+    assert_eq!(map.cursor(), before);
+    map.cancel_search();
+    assert!(!map.is_searching());
+}
+
 #[test]
 fn field_never_overlaps_title() {
     let map = Map::new();

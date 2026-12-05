@@ -458,10 +458,22 @@ impl Map {
     /// Переместить курсор на планету, совпадающую с текущим запросом.
     fn apply_search(&mut self) {
         if let Some(i) = self.find_planet(&self.search_query) {
-            let p = &self.planets[i];
-            self.cursor_x = p.x;
-            self.cursor_y_raw = p.y_raw;
+            let (px, py_raw) = {
+                let p = &self.planets[i];
+                (p.x, p.y_raw)
+            };
+            self.cursor_x = px;
+            self.cursor_y_raw = py_raw;
+            // Курсор зажимается в видимую область; в локальном масштабе цель
+            // поиска может оказаться вне кадра. Тогда переключаемся на всю
+            // галактику, чтобы курсор встал именно на найденную планету.
             self.clamp_cursor_to_view();
+            if self.cursor_x != px || self.cursor_y_raw != py_raw {
+                self.set_mode(MapMode::Galaxy);
+                self.cursor_x = px;
+                self.cursor_y_raw = py_raw;
+                self.clamp_cursor_to_view();
+            }
         }
     }
 
