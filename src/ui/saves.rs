@@ -228,17 +228,42 @@ fn draw_confirmation(
     }
 }
 
+fn gap(c: i32) -> i32 {
+    (c * 3 / 4).max(1)
+}
+
 fn list_visible_capacity(frame: &Frame, c: i32) -> usize {
-    let header_y = row_y(border(c) + c, c, 2);
+    let x = border(c) + c;
+    let header_y = row_y(x, c, 2);
     let first_row = row_y(header_y, c, 1);
-    let total_rows = ((frame.height as i32 - 2 * border(c)).max(0) / c).max(1) as usize;
-    let used_rows = (first_row / c).max(0) as usize + 3;
-    total_rows.saturating_sub(used_rows).max(1)
+    let footer1_y = frame.height as i32 - border(c) - 3 * c;
+    let info_y = footer1_y - gap(c) - c;
+    let available = (info_y - gap(c) - first_row).max(0);
+    (available / c).max(1) as usize
 }
 
 /// Сколько строк списка помещается на экран (для постраничной навигации).
 pub(crate) fn list_page_size(frame: &Frame) -> usize {
     list_visible_capacity(frame, cell(frame))
+}
+
+fn entry_info(entry: &Entry) -> (String, String, String) {
+    let rating = crate::rating::commander_label(&entry.data);
+    let cash_tenths = crate::world::commander_cash_tenths(&entry.data, 0);
+    let cash = format!("{}.{}", cash_tenths / 10, cash_tenths % 10);
+    let galaxy = ((entry.data.get(0x11).copied().unwrap_or(0) & 7) + 1).to_string();
+    (rating, cash, galaxy)
+}
+
+fn draw_info_line(frame: &mut Frame, x: i32, y: i32, c: i32, scale: usize, entry: &Entry) {
+    let (rating, cash, galaxy) = entry_info(entry);
+    let mut cx = x;
+    for (label, value) in [("Rating", rating), ("Cash", cash), ("Galaxy", galaxy)] {
+        frame.draw_text(ZX_FONT, cx, y, &format!("{label}:"), LABEL, scale);
+        cx += (label.chars().count() as i32 + 1) * c;
+        frame.draw_text(ZX_FONT, cx, y, &value, FRAME, scale);
+        cx += (value.chars().count() as i32 + 2) * c;
+    }
 }
 
 fn draw_entries_table(
@@ -316,6 +341,16 @@ fn draw_entries_table(
     }
 
     let footer_y = frame.height as i32 - border(c) - 3 * c;
+    let info_y = footer_y - gap(c) - c;
+    let selected_entry = if new_slot {
+        list.sel.checked_sub(1).and_then(|i| list.entries.get(i))
+    } else {
+        list.entries.get(list.sel)
+    };
+    if let Some(entry) = selected_entry {
+        draw_info_line(frame, x, info_y, c, scale, entry);
+    }
+
     frame.draw_text(ZX_FONT, x, footer_y, footer1, GREY, scale);
     frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), footer2, GREY, scale);
     if !list.status.is_empty() {
