@@ -19,8 +19,8 @@ const WHITE: u32 = 0xFFD7_D7D7;
 const GREY: u32 = 0xFF80_8080;
 const SELECT_BG: u32 = 0xFF00_5458;
 
-const PROMPT_TITLE: &str = "COMMANDER SAVE";
-const LIST_TITLE: &str = "COMMANDER LOAD";
+const PROMPT_TITLE: &str = "SAVE";
+const LIST_TITLE: &str = "LOAD";
 
 /// Масштаб в пикселях на знакоместо — как в маркете (`h / 300`), но ещё и с
 /// оглядкой на ширину: все три колонки таблицы должны помещаться в рамку.
@@ -120,7 +120,7 @@ pub(crate) fn draw_save_prompt(frame: &mut Frame, prompt: &SavePrompt) {
     let comment_y = row_y(name_y, c, 2);
     let comment_selected = prompt.field == PromptField::Comment;
     let comment = format!(
-        "COMMENT: {}{}",
+        "Comment: {}{}",
         prompt.comment,
         if comment_selected { "_" } else { "" }
     );
@@ -228,6 +228,19 @@ fn draw_confirmation(
     }
 }
 
+fn list_visible_capacity(frame: &Frame, c: i32) -> usize {
+    let header_y = row_y(border(c) + c, c, 2);
+    let first_row = row_y(header_y, c, 1);
+    let total_rows = ((frame.height as i32 - 2 * border(c)).max(0) / c).max(1) as usize;
+    let used_rows = (first_row / c).max(0) as usize + 3;
+    total_rows.saturating_sub(used_rows).max(1)
+}
+
+/// Сколько строк списка помещается на экран (для постраничной навигации).
+pub(crate) fn list_page_size(frame: &Frame) -> usize {
+    list_visible_capacity(frame, cell(frame))
+}
+
 fn draw_entries_table(
     frame: &mut Frame,
     list: &LoadList,
@@ -250,15 +263,10 @@ fn draw_entries_table(
     frame.draw_text(ZX_FONT, date_x, header_y, "Saved At", LABEL, scale);
 
     let first_row = row_y(header_y, c, 1);
-    let total_rows = ((frame.height as i32 - 2 * border(c)).max(0) / c).max(1) as usize;
-    let used_rows = (first_row / c).max(0) as usize + 3;
     // В экране сохранения строка «NEW SAVE» стоит перед записями каталога.
     let extra = usize::from(new_slot);
     let total_items = list.entries.len() + extra;
-    let visible = total_rows
-        .saturating_sub(used_rows)
-        .max(1)
-        .min(total_items.max(1));
+    let visible = list_visible_capacity(frame, c).min(total_items.max(1));
     let first = if list.sel >= visible {
         list.sel + 1 - visible
     } else {
@@ -337,7 +345,7 @@ pub(crate) fn draw_load_list(frame: &mut Frame, list: &LoadList) {
         list,
         LIST_TITLE,
         "Enter: Load  E: Export  I: Import",
-        "Del: Delete  Esc: Close",
+        "Del: Delete  PgUp/PgDn  Esc: Close",
         false,
     );
 }
@@ -350,7 +358,7 @@ pub(crate) fn draw_save_choice(frame: &mut Frame, list: &LoadList) {
         list,
         PROMPT_TITLE,
         "Enter: New/Overwrite  N: New",
-        "Up/Down: Select  Esc: Cancel",
+        "Up/Down/PgUp/PgDn  Esc: Cancel",
         true,
     );
 }

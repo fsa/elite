@@ -1666,15 +1666,44 @@ impl App<'_> {
                 // экран остался бы открытым.
                 return;
             }
-            ArrowUp if !repeat && list.sel > 0 => {
+            ArrowUp if list.sel > 0 => {
                 list.sel -= 1;
                 list.status.clear();
             }
-            ArrowDown
-                if !repeat && list.sel + 1 < list.entries.len() + usize::from(save_choice) =>
-            {
+            ArrowDown if list.sel + 1 < list.entries.len() + usize::from(save_choice) => {
                 list.sel += 1;
                 list.status.clear();
+            }
+            PageUp => {
+                let page = crate::ui::saves::list_page_size(&self.machine.hd);
+                let prev = list.sel;
+                list.sel = list.sel.saturating_sub(page);
+                if list.sel != prev {
+                    list.status.clear();
+                }
+            }
+            PageDown => {
+                let page = crate::ui::saves::list_page_size(&self.machine.hd);
+                let max = list.entries.len() + usize::from(save_choice);
+                let prev = list.sel;
+                list.sel = (list.sel + page).min(max.saturating_sub(1));
+                if list.sel != prev {
+                    list.status.clear();
+                }
+            }
+            Home => {
+                if list.sel != 0 {
+                    list.sel = 0;
+                    list.status.clear();
+                }
+            }
+            End => {
+                let max = list.entries.len() + usize::from(save_choice);
+                let last = max.saturating_sub(1);
+                if list.sel != last {
+                    list.sel = last;
+                    list.status.clear();
+                }
             }
             Enter if !repeat => {
                 if save_choice && list.sel == 0 {
