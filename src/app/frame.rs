@@ -753,8 +753,7 @@ impl App<'_> {
                 }
                 Screen::PilotStatus => {
                     self.status.open(&self.machine.mem, crate::status::KLADOV_STATUS);
-                    let notices = self.mission_notices();
-                    self.status.draw(&mut self.machine.hd, ZX_FONT, &notices);
+                    self.status.draw(&mut self.machine.hd, ZX_FONT);
                     self.draw_danger_half();
                     self.draw_jump_countdown();
                     if self.state.menu && self.save_screen.is_none() {

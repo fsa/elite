@@ -57,7 +57,7 @@ pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
             WHITE,
             area.scale,
         );
-        let y = area.top + area.step * 5;
+        let y = area.top + area.step * 8;
         draw_answer(frame, area.x, y, "Y - Accept", accept, area.step);
         draw_answer(frame, area.x, y + area.step * 2, "N - Refuse", !accept, area.step);
         frame.draw_text(

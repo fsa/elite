@@ -87,10 +87,11 @@ fn market_buy_refuses_first_mission() {
     assert_eq!(app.machine.mem[0xD06B], 7, "груз пропал после отказа");
 }
 
-/// Продажа на рынке отправляет original клавишу `3`; original сам снимает
-/// пассажиров, печатает благодарность и вызывает `SetMaxTonnage`.
+/// Открытие рынка с беженцами сразу отправляет original клавишу `3`;
+/// original сам снимает пассажиров, печатает благодарность и вызывает
+/// `SetMaxTonnage`, а нативный слой перехватывает окно.
 #[test]
-fn market_sell_completes_first_mission() {
+fn market_open_completes_first_mission() {
     let opts = test_options();
     let mut app = App::new(docked_machine(), &opts);
     prepare_nova_trigger(&mut app);
@@ -100,14 +101,16 @@ fn market_sell_completes_first_mission() {
     // Вне зоны активных боёв `sub_7FA1` разрешает сдачу беженцев.
     app.machine.mem[0xD097] = 0;
     app.machine.invalidate_game_snapshot();
-    open_native_market(&mut app);
     assert_eq!(
         app.mission_action(),
         Some(crate::status::MissionAction::Unload)
     );
 
-    app.key_event(KeyCode::ArrowLeft, true, false);
-    assert!(app.market_mission.is_some(), "сеанс сдачи не начался");
+    open_native_market(&mut app);
+    assert!(
+        app.market_mission.is_some(),
+        "открытие рынка не запустило сдачу беженцев"
+    );
     for _ in 0..320 {
         app.step_market_mission(1);
         if app.mission_complete_prompt.is_some() {

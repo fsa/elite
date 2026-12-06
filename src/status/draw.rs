@@ -48,13 +48,7 @@ pub(super) fn layout(w: u32, h: u32) -> Layout {
 }
 
 /// Нарисовать экран во весь слой.
-pub(super) fn draw(
-    status: &Status,
-    info: &Info,
-    notices: &[super::MissionNotice],
-    f: &mut Frame,
-    font: &[u8],
-) {
+pub(super) fn draw(status: &Status, info: &Info, f: &mut Frame, font: &[u8]) {
     let l = layout(f.width as u32, f.height as u32);
     let ts = l.text;
     f.clear(BG);
@@ -103,25 +97,13 @@ pub(super) fn draw(
     }
 
     // Блок оборудования отделён одной пустой строкой от основной информации,
-    // как в `Cmd_L_PilotInfo`: сообщения миссий больше не сдвигают его вниз.
+    // как в `Cmd_L_PilotInfo`.
     y += 2 * row_h;
     let ix = x + EQUIP_INDENT * 8 * ts as i32;
     f.draw_text(font, x, y, "EQUIPMENT:", FRAME, ts);
     for item in &info.equipment {
         y += row_h;
         f.draw_text(font, ix, y, item, FRAME, ts);
-    }
-
-    // Все сообщения миссий собираются под оборудованием. Одна пустая строка
-    // отделяет их от списка, заголовок и подсказка идут подряд.
-    y += 2 * row_h;
-    for notice in notices {
-        f.draw_text(font, x, y, notice.title, notice.color, ts);
-        y += row_h;
-        if let Some(hint) = notice.hint {
-            f.draw_text(font, x, y, hint, notice.color, ts);
-            y += row_h;
-        }
     }
 
     // Рамка рисуется последней, чтобы не перекрывалась содержимым.

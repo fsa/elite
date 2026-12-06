@@ -917,6 +917,10 @@ impl App<'_> {
         self.pending_flight = None;
         self.pending_launch = false;
         self.native_screen_opened();
+        // Если в трюме беженцы и сдача возможна, открытие рынка сразу отдаёт
+        // original клавишу `3`: он сам снимает пассажиров, начисляет награду и
+        // печатает благодарность, которую перехватывает нативный диалог.
+        self.start_market_mission(false);
     }
 
     /// Спросить компонент, ждёт ли original сообщение миссии. Возвращает событие
@@ -1095,18 +1099,6 @@ impl App<'_> {
             Some(status::MissionAction::Offer)
         } else {
             None
-        }
-    }
-
-    /// Сообщения миссий для нижней части страницы commander.
-    ///
-    /// Пока это две фазы первой миссии; список оставлен общим, чтобы другие
-    /// сообщения публиковались там же, а не рядом с основной информацией.
-    pub(super) fn mission_notices(&self) -> Vec<status::MissionNotice> {
-        match self.mission_action() {
-            Some(status::MissionAction::Offer) => vec![status::MissionNotice::offer()],
-            Some(status::MissionAction::Unload) => vec![status::MissionNotice::unload()],
-            None => Vec::new(),
         }
     }
 

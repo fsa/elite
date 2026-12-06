@@ -170,7 +170,7 @@ fn cobra_ship_type_is_the_first_parameter_row() {
     let status = opened_with(&mem);
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &[]);
+    status.draw(&mut f, &font);
 
     let l = draw::layout(1024, 768);
     let x = l.margin + l.frame + 8 * l.text as i32;
@@ -228,7 +228,7 @@ fn equipment_block_is_white_after_blank_line() {
     status.open(&mem, KLADOV_STATUS);
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &[]);
+    status.draw(&mut f, &font);
 
     let l = draw::layout(1024, 768);
     let x = l.margin + l.frame + 8 * l.text as i32;
@@ -359,7 +359,7 @@ fn rank_row_sits_between_rating_and_equipment() {
     let status = opened_with(&mem);
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &[]);
+    status.draw(&mut f, &font);
 
     let l = draw::layout(1024, 768);
     let x = l.margin + l.frame + 8 * l.text as i32;
@@ -433,7 +433,7 @@ fn draw_fills_layer_and_centers_title() {
     let status = opened();
     let font = vec![0xFFu8; 0x300];
     let mut f = Frame::new(1024, 768);
-    status.draw(&mut f, &font, &[]);
+    status.draw(&mut f, &font);
     assert!(f.pixels().iter().all(|&p| p != 0), "layer not opaque");
 
     let l = draw::layout(1024, 768);
@@ -464,7 +464,7 @@ fn draw_fills_layer_and_centers_title() {
     assert!(lit > 500, "текста слишком мало: {lit}");
     if let Ok(path) = std::env::var("ELITE_DUMP_STATUS") {
         let mut g = Frame::new(1024, 768);
-        status.draw(&mut g, crate::font::ZX_FONT, &[]);
+        status.draw(&mut g, crate::font::ZX_FONT);
         crate::headless::write_ppm(&path, g.pixels(), 1024, 768);
     }
 }
@@ -513,50 +513,6 @@ fn mission_rows_show_completed_states() {
     assert_eq!(empty[2].1, "none");
     assert_eq!(empty[3].1, "none");
     assert_eq!(empty[6].1, "none (00)");
-}
-
-/// Сообщения миссий публикуются под оборудованием, а не рядом с основной
-/// информацией: предложение красное, сдача — то же название синим.
-#[test]
-fn mission_notices_are_drawn_below_equipment() {
-    let status = opened();
-    let font = crate::font::ZX_FONT;
-    let l = draw::layout(1024, 768);
-    let row_h = l.line + l.line / 2;
-    let equipment_y = l.first_row_y + 7 * row_h;
-    // Заголовок equipment на строке 7; список пуст; одна пустая строка перед
-    // сообщениями — значит первое сообщение начинается на строке 9.
-    let notice_y = l.first_row_y + (7 + 2 + status.info.equipment.len() as i32) * row_h;
-    let width = 1024usize;
-
-    let mut offer = Frame::new(1024, 768);
-    status.draw(&mut offer, font, &[MissionNotice::offer()]);
-    let red_above = offer.pixels()[..(notice_y as usize) * width]
-        .iter()
-        .filter(|&&p| p == 0xFFD7_0000)
-        .count();
-    let red_below = offer.pixels()[(notice_y as usize) * width..]
-        .iter()
-        .filter(|&&p| p == 0xFFD7_0000)
-        .count();
-    assert_eq!(red_above, 0, "предложение миссии сдвинуло блок оборудования");
-    assert!(red_below > 0, "красного предложения под оборудованием нет");
-
-    let mut unload = Frame::new(1024, 768);
-    status.draw(&mut unload, font, &[MissionNotice::unload()]);
-    let blue_above = unload.pixels()[..(notice_y as usize) * width]
-        .iter()
-        .filter(|&&p| p == 0xFF00_00D7)
-        .count();
-    let blue_below = unload.pixels()[(notice_y as usize) * width..]
-        .iter()
-        .filter(|&&p| p == 0xFF00_00D7)
-        .count();
-    assert_eq!(blue_above, 0, "синее сообщение залезло в основную информацию");
-    assert!(blue_below > 0, "синего сообщения о сдаче нет");
-
-    // Заголовок сообщения — в нижней части экрана, после equipment.
-    assert!(notice_y > equipment_y, "сообщение не перенесено вниз");
 }
 
 /// Закрытый экран не мешает игре: `close` только снимает флаг.
