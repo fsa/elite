@@ -40,7 +40,7 @@ fn pause_menu_overlay_renders() {
     const LABEL: u32 = 0xFF00_D7D7;
     let tx = r.x + border + cell;
     let ty = r.y + border + cell;
-    let tw = "Paused".len() as i32 * cell;
+    let tw = "     Paused     ".len() as i32 * cell;
     let has_color = |color: u32| {
         (ty..ty + cell).any(|yy| {
             (tx..tx + tw).any(|xx| at(xx as usize, yy as usize) == color)
