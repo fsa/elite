@@ -1,48 +1,48 @@
-# Инструкции для ИИ-агентов
+# AI Agent Instructions
 
-Сейчас проект представляет из себя нативный код и эмуляцию Z80. Нативный код важнее, чем эмуляция, но при своей работе он может посылать команду эмулятору и использовать его данные в некоторых режимах. Данные никогда нельзя брать непосредственно из эмулятора, только через прослойку состояния игры или другие прослойки, если такие будут. Всё взаимодействие с эмулятором идёт через прослойки, поскольку эмулятор будет позже удалён из проекта совсем.
+The project currently consists of native code and a Z80 emulator. Native code takes priority but may send commands to the emulator and use its data in certain modes.
 
-## Основные принципы
+Never access emulator data directly. All emulator interaction and data access must go through the game state layer or other abstractions. The emulator will eventually be removed entirely.
 
-- Сохраняй оригинальную игровую логику Elite, если задача явно не требует её изменения.
-- По возможности используй оригинальные игровые данные и алгоритмы.
-- Не считай особенности, перенесённые из оригинальной игры, случайными решениями без проверки.
-- Не смешивай игровую логику и графический рендеринг без необходимости.
-- Избегай ненужных зависимостей и неоправданного усложнения архитектуры.
-- Не используй CAPS для новых сообщений, если только не указано иного. В игре принято первую букву каждого слова делать в верхнем регистре. Но когда сказано опубликовать сообщение, то сообщение уже передаётся в том регистре, какой надо использовать.
-- Не создавай больших файлов. Старайся разбивать код и текст документации логически на несколько файлов, в том числе тесты.
+## Core Principles
 
-## Документация
+- Preserve Elite's original game logic unless explicitly instructed otherwise.
+- Reuse original game data and algorithms whenever possible.
+- Verify original behavior before treating unusual features as accidental.
+- Keep game logic separate from rendering.
+- Avoid unnecessary dependencies and architectural complexity.
+- Avoid large files. Split code, documentation, and tests into logically organized files.
+- Do not use ALL CAPS for new messages. Use Title Case as in the original game. When publishing a message, preserve its specified capitalization.
 
-Перед изменением соответствующей подсистемы изучи её техническую документацию:
+## Documentation
 
-- Общая структура: `docs/architecture/overview.md`
-- 3D-рендеринг: `docs/architecture/rendering.md`
-- Заставка и её поведение: `docs/architecture/splash-screen.md`
-- Геометрия кораблей и извлечение данных: `docs/architecture/ship-data.md`
-- Интеграция с Z80 и переключение экранов: `docs/architecture/game-integration.md` (индекс; тематические страницы — в `docs/architecture/game-integration/`)
+Before modifying a subsystem, read its relevant documentation:
 
-Не загружай всю документацию без необходимости: сначала определи, какой подсистемы касается задача, и прочитай соответствующий документ.
+- `docs/architecture/overview.md` — overall architecture.
+- `docs/architecture/rendering.md` — 3D rendering.
+- `docs/architecture/splash-screen.md` — splash screen.
+- `docs/architecture/ship-data.md` — ship geometry and data extraction.
+- `docs/architecture/game-integration.md` — Z80 integration and screen switching (index; details in `docs/architecture/game-integration/`).
 
-## Поддержание документации
+Read only documentation relevant to the task.
 
-`docs/architecture/` — архитектура формируемого проекта. При изменении архитектуры, алгоритмов или важных особенностей поведения обновляй соответствующий документ.
-`docs/z80/` — архитектура оригинальной игры. Формируется из публичных документов и в результате анализа исходного кода. В случае обнаружения расхождений нужно предлагать исправления.
+- `docs/architecture/` documents the current project. Update relevant documents when architecture, algorithms, or significant behavior changes.
+- `docs/z80/` documents the original game's architecture, based on public documentation and Z80 code analysis. Propose corrections when discrepancies are found.
+- Document important design decisions and their rationale, especially when alternatives could change original game behavior.
+- Do not include temporary plans, unverified assumptions, or routine change history in architecture documentation. Use a separate CHANGELOG for release history, if maintained.
 
-Документируй не только то, что делает код, но и важные причины принятых решений, особенно если очевидная альтернативная реализация изменила бы поведение оригинальной игры.
+## Original Game Code
 
-Документируй находки, которые есть в папке kladov в виде листинга дизассемблера игры. Делай комментарии, чтобы потом можно было понять что там происходит.
+The `kladov/` directory contains an AI-generated, commented Z80 assembly analysis of the original game code from `kladov.snapshot`.
 
-Не записывай в архитектурную документацию временные планы, неподтверждённые предположения и обычную историю изменений. Для истории релизов используй отдельный CHANGELOG, если он ведётся в проекте.
+Use it as the primary source for understanding original game behavior. Consult the snapshot's raw machine code only when behavior is unclear or suspicious.
 
-## Исходные коды игры
+Changes to `kladov/` are allowed, but always notify the human about any modifications and explain what was changed and why.
 
-Если в задаче явно указано посмотреть исходный код игры, то он находится в папке kladov в корне проекта. Это готовый AI-разбор кода игры из kladov.snapshot. Если во время разборки выявлены недостатки (неверная трактовка, ошибки и прочее), сообщай об этом человеку. Вносить туда изменения без явного на то указания нельзя!
+## Tests
 
-## Тесты
-
-- Test files are located in the `tests/` directory.
-- Do not read test files unless explicitly necessary.
-- Do not modify existing tests unless the task requires it.
+- Tests are located in `tests/`.
+- Avoid reading tests unless necessary.
+- Do not modify existing tests unless required by the task.
+- Prefer integration tests over inline unit tests.
 - Run `cargo test` to verify changes.
-- Prefer adding integration tests over inline unit tests.
