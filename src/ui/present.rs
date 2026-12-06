@@ -329,7 +329,7 @@ fn draw_save_summary(
     let score = crate::rating::commander_score(save_data);
     let cash = crate::world::commander_cash_tenths(save_data, 0);
 
-    let rows: [(usize, &str, String); 30] = [
+    let rows: [(usize, &str, String); 32] = [
         (0x00, "Pilot Name", name),
         (0x0B, "Legal", format!("{legal} {}", legal_text(legal))),
         (0x0C, "Rating", format!("{rating} ({score})")),
@@ -362,10 +362,12 @@ fn draw_save_summary(
         (0x43, "Sys-Y", format!("{}", b(0x43))),
         (0x44, "Service", hex_at(save_data, 0x44, 1)),
         (0x45, "Sys-X", format!("{}", b(0x45))),
-        (0x46, "PDATA", hex_at(save_data, 0x46, 6)),
-        (0x4C, "PDATA", hex_at(save_data, 0x4C, 6)),
-        (0x52, "PDATA", hex_at(save_data, 0x52, 6)),
-        (0x58, "PDATA", hex_at(save_data, 0x58, 5)),
+        (0x46, "PDATA", hex_at(save_data, 0x46, 4)),
+        (0x4A, "Market", hex_at(save_data, 0x4A, 6)),
+        (0x50, "Market", hex_at(save_data, 0x50, 6)),
+        (0x56, "Market", hex_at(save_data, 0x56, 5)),
+        (0x5B, "Mission3", hex_at(save_data, 0x57, 1)),
+        (0x5C, "Missons1-3", hex_at(save_data, 0x5C, 1)),
         (0x5D, "Sun", hex_at(save_data, 0x5D, 6)),
         (0x63, "Sun", hex_at(save_data, 0x63, 3)),
     ];
