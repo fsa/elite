@@ -5,7 +5,7 @@
 
 use std::env;
 use std::fs;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use winit::keyboard::KeyCode;
 

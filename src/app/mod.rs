@@ -47,16 +47,6 @@ mod screens;
 mod tests;
 mod window;
 
-/// Удержание клавиши переключения множителя эмуляции.
-///
-/// Короткое нажатие переключает множитель по кругу, а долгое — сразу сбрасывает
-/// его на x1. `reset_done` не даёт последующему отпусканию клавиши снова
-/// сдвинуть множитель.
-#[derive(Clone, Copy)]
-struct SpeedKeyHold {
-    started: Instant,
-    reset_done: bool,
-}
 
 /// Нативный экран, выбранный перед передачей управления эмулятору.
 ///
@@ -174,9 +164,13 @@ const Z80_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
 /// Целевая частота отображения. Держим 50 Гц, чтобы 1 кадр рендера = 1 кадр
 /// Z80/звука и форма бипера сохранялась по тактам CPU.
 const DISPLAY_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
-/// Удержание `F12` дольше этого времени сбрасывает множитель эмуляции на x1.
-const SPEED_HOLD_RESET: Duration = Duration::from_secs(1);
-
+/// Минимальный и максимальный множитель скорости эмуляции Z80.
+///
+/// `x1` — обычная скорость. Значения больше `1` ускоряют только эмуляцию;
+/// отрисовка и звук идут обычным темпом кадра, но за кадр выполняется больше
+/// шагов Z80.
+const SPEED_MULTIPLIER_MIN: u32 = 1;
+const SPEED_MULTIPLIER_MAX: u32 = 10;
 /// Запустить оконный режим и крутить цикл событий до выхода.
 pub(crate) fn run(machine: Spectrum, opts: &Options) {
     let event_loop = match EventLoop::new() {
@@ -359,11 +353,13 @@ struct App<'a> {
     ctrl: bool,
     /// Зажата ли Alt (для переключения полного экрана по Alt+Enter).
     alt: bool,
-    /// Множитель эмуляции Z80: 1, 2, 5 или 10 кадров за кадр показа. На
-    /// отрисовку это не влияет, а звук играет во столько же раз быстрее.
+    /// Множитель эмуляции Z80: во сколько раз больше кадров Z80 выполняется за
+    /// один кадр показа. На отрисовку это не влияет.
     speed_multiplier: u32,
-    /// Текущее удержание `F12`, если клавиша нажата.
-    speed_key_hold: Option<SpeedKeyHold>,
+    /// Последнее значение множителя больше x1 для переключения по `Alt+X`.
+    /// Пока пользователь не задавал ускорение, остаётся `x1` и `Alt+X` ничего
+    /// не делает.
+    speed_toggle_value: u32,
     /// Что показывать под миниатюрой в отладочной полосе. По умолчанию —
     /// сокращённая сводка; дамп всех байтов включается второй кнопкой.
     debug_view: DebugView,
@@ -481,8 +477,8 @@ impl<'a> App<'a> {
             kempston: [false; 4],
             ctrl: false,
             alt: false,
-            speed_multiplier: 1,
-            speed_key_hold: None,
+            speed_multiplier: SPEED_MULTIPLIER_MIN,
+            speed_toggle_value: SPEED_MULTIPLIER_MIN,
             debug_view: DebugView::default(),
             save_editor_open: false,
             save_editor_sel: 0,

@@ -1,11 +1,9 @@
 //! Обработка клавиатуры и мыши: нативные экраны, меню и передача ввода в Z80.
 
-use std::time::Instant;
-
 use winit::keyboard::KeyCode;
 use winit::window::Fullscreen;
 
-use super::{App, SPEED_HOLD_RESET, SpeedKeyHold};
+use super::{App, SPEED_MULTIPLIER_MAX, SPEED_MULTIPLIER_MIN};
 use crate::flight;
 use crate::hdmap;
 use crate::keys::{
@@ -511,49 +509,52 @@ impl App<'_> {
         }
     }
 
-    /// Короткое нажатие `F12` выбирает следующий множитель, долгое — x1.
+    /// Изменить множитель эмуляции Z80.
     ///
-    /// Переключение происходит на отпускании: пока клавиша зажата, ещё нельзя
-    /// знать, будет ли это короткий цикл или долгий сброс. Автоповтор не меняет
-    /// множитель и не мешает отсчёту удержания.
-    fn handle_speed_key(&mut self, pressed: bool, repeat: bool) {
-        if pressed {
-            if repeat || self.speed_key_hold.is_some() {
-                return;
+    /// Используется горячими клавишами `Alt+W`/`Alt+S`. Значение ограничивается
+    /// диапазоном `[SPEED_MULTIPLIER_MIN, SPEED_MULTIPLIER_MAX]`. Значения
+    /// больше `x1` запоминаются для переключения по `Alt+X`.
+    fn change_speed_multiplier(&mut self, delta: i32) {
+        let next = self.speed_multiplier as i32 + delta;
+        self.speed_multiplier =
+            (next.clamp(SPEED_MULTIPLIER_MIN as i32, SPEED_MULTIPLIER_MAX as i32)) as u32;
+        if self.speed_multiplier > SPEED_MULTIPLIER_MIN {
+            self.speed_toggle_value = self.speed_multiplier;
+        }
+    }
+
+    /// Горячие клавиши множителя эмуляции: `Alt+W` — увеличить, `Alt+S` —
+    /// уменьшить, `Alt+X` — включить/выключить последнее заданное значение.
+    fn handle_speed_hotkey(&mut self, code: KeyCode, repeat: bool) -> bool {
+        if !self.alt || repeat {
+            return false;
+        }
+        match code {
+            KeyCode::KeyW => {
+                self.change_speed_multiplier(1);
+                self.release_pressed(code);
+                true
             }
-            self.speed_key_hold = Some(SpeedKeyHold {
-                started: Instant::now(),
-                reset_done: false,
-            });
-            return;
+            KeyCode::KeyS => {
+                self.change_speed_multiplier(-1);
+                self.release_pressed(code);
+                true
+            }
+            KeyCode::KeyX => {
+                if self.speed_multiplier == SPEED_MULTIPLIER_MIN {
+                    // Пока ускорение не задавали, Alt+X ничего не делает.
+                    if self.speed_toggle_value > SPEED_MULTIPLIER_MIN {
+                        self.speed_multiplier = self.speed_toggle_value;
+                    }
+                } else {
+                    self.speed_toggle_value = self.speed_multiplier;
+                    self.speed_multiplier = SPEED_MULTIPLIER_MIN;
+                }
+                self.release_pressed(code);
+                true
+            }
+            _ => false,
         }
-        let Some(hold) = self.speed_key_hold.take() else {
-            return;
-        };
-        if !hold.reset_done && hold.started.elapsed() < SPEED_HOLD_RESET {
-            self.speed_multiplier = match self.speed_multiplier {
-                1 => 2,
-                2 => 5,
-                5 => 10,
-                _ => 1,
-            };
-        }
-    }
-
-    /// Сбросить множитель, если `F12` удерживается дольше порога.
-    pub(super) fn update_speed_hold(&mut self) {
-        let Some(hold) = self.speed_key_hold.as_mut() else {
-            return;
-        };
-        if !hold.reset_done && hold.started.elapsed() >= SPEED_HOLD_RESET {
-            self.speed_multiplier = 1;
-            hold.reset_done = true;
-        }
-    }
-
-    /// Потеря фокуса не должна оставлять `F12` зажатой.
-    pub(super) fn cancel_speed_hold(&mut self) {
-        self.speed_key_hold = None;
     }
 
     /// F7/P — нативная альтернатива экрану данных о планете.
@@ -672,15 +673,14 @@ impl App<'_> {
             }
             return;
         }
+        // Alt+W/S/X управляют множителем эмуляции. Обрабатываем до матрицы,
+        // чтобы игровые клавиши не получали это нажатие.
+        if pressed && self.handle_speed_hotkey(code, repeat) {
+            return;
+        }
         // Состояние станции могло измениться между кадрами (стыковка, вылет,
         // загрузка). Синхронизируем режим до обработки нажатия.
         self.maybe_enter_native_station();
-        // F12 обрабатываем и на отпускании: короткое нажатие переключает
-        // множитель, а долгое удержание уже сбросило его в `update_speed_hold`.
-        if code == KeyCode::F12 {
-            self.handle_speed_key(pressed, repeat);
-            return;
-        }
         if !pressed {
             return;
         }
@@ -1343,7 +1343,7 @@ impl App<'_> {
             return true;
         }
         // Экран сохранения/загрузки перехватывает весь ввод, включая игровые
-        // клавиши. Системные команды выше (Alt+Enter, F10/F12, выход в эмулятор) уже
+        // клавиши. Системные команды выше (Alt+Enter, F10, Alt+W/S/X, выход в эмулятор) уже
         // отработаны.
         if self.save_screen.is_some() {
             self.handle_save_screen_key(code, repeat);

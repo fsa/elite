@@ -30,46 +30,59 @@ fn matrix_map_covers_keyboard() {
     assert_eq!(kempston_bit(KeyCode::Space), None);
 }
 
-/// Короткое нажатие `F12` перебирает множители x1 → x2 → x5 → x10 → x1,
-/// автоповтор не меняет множитель, а долгое удержание сбрасывает на x1.
+/// `Alt+W` увеличивает множитель эмуляции, `Alt+S` уменьшает, `Alt+X`
+/// включает/выключает последнее заданное значение. Без Alt те же клавиши не
+/// должны менять множитель.
 #[test]
-fn f12_cycles_speeds_and_long_hold_resets() {
+fn alt_speed_hotkeys_adjust_multiplier() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     assert_eq!(app.speed_multiplier, 1);
 
-    for expected in [2, 5, 10, 1] {
-        let before = app.speed_multiplier;
-        app.key_event(KeyCode::F12, true, false);
-        app.key_event(KeyCode::F12, true, true);
-        assert_eq!(
-            app.speed_multiplier, before,
-            "автоповтор F12 изменил множитель"
-        );
-        app.key_event(KeyCode::F12, false, false);
-        assert_eq!(app.speed_multiplier, expected, "F12 не выбрал x{expected}");
-    }
+    app.alt = true;
+    app.key_event(KeyCode::KeyW, true, false);
+    assert_eq!(app.speed_multiplier, 2);
+    app.key_event(KeyCode::KeyW, true, false);
+    assert_eq!(app.speed_multiplier, 3);
 
-    app.key_event(KeyCode::F12, true, false);
-    // Подводим момент нажатия к далёкому прошлому без риска вычесть из
-    // `Instant` больше, чем прошло с начала отсчёта.
-    let future = Instant::now() + Duration::from_secs(2);
-    if let Some(hold) = app.speed_key_hold.as_mut() {
-        hold.started = future - Duration::from_secs(2) - super::SPEED_HOLD_RESET;
-    }
-    app.update_speed_hold();
-    assert_eq!(app.speed_multiplier, 1, "удержание F12 не сбросило x1");
-    app.key_event(KeyCode::F12, false, false);
-    assert_eq!(
-        app.speed_multiplier, 1,
-        "отпускание после долгого удержания снова сдвинуло множитель"
-    );
-    assert!(app.speed_key_hold.is_none());
+    // Автоповтор не разгоняет множитель.
+    app.key_event(KeyCode::KeyW, true, true);
+    assert_eq!(app.speed_multiplier, 3);
 
-    // Потеря фокуса не оставляет `F12` зажатой.
-    app.key_event(KeyCode::F12, true, false);
-    app.cancel_speed_hold();
-    app.key_event(KeyCode::F12, false, false);
+    app.key_event(KeyCode::KeyS, true, false);
+    assert_eq!(app.speed_multiplier, 2);
+
+    // Alt+X выключает и запоминает текущее значение.
+    app.key_event(KeyCode::KeyX, true, false);
+    assert_eq!(app.speed_multiplier, 1);
+
+    // Повторный Alt+X возвращает последнее значение.
+    app.key_event(KeyCode::KeyX, true, false);
+    assert_eq!(app.speed_multiplier, 2);
+
+    // Нижняя граница не уходит ниже x1.
+    app.key_event(KeyCode::KeyS, true, false);
+    app.key_event(KeyCode::KeyS, true, false);
+    assert_eq!(app.speed_multiplier, 1);
+
+    // Пока ускорение не задавали, Alt+X ничего не делает.
+    let mut fresh = App::new(boot(), &opts);
+    fresh.alt = true;
+    fresh.key_event(KeyCode::KeyX, true, false);
+    assert_eq!(fresh.speed_multiplier, 1);
+
+    // Верхняя граница ограничена.
+    for _ in 0..30 {
+        app.key_event(KeyCode::KeyW, true, false);
+    }
+    assert_eq!(app.speed_multiplier, 10);
+
+    // Без Alt обычные клавиши не влияют на множитель.
+    app.alt = false;
+    app.speed_multiplier = 1;
+    app.key_event(KeyCode::KeyW, true, false);
+    app.key_event(KeyCode::KeyS, true, false);
+    app.key_event(KeyCode::KeyX, true, false);
     assert_eq!(app.speed_multiplier, 1);
 }
 
