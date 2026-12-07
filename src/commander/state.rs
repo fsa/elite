@@ -1,39 +1,25 @@
-use std::fs;
-use std::io;
-use std::path::Path;
-
+use super::storage::Storage;
 use super::tenths::Tenths;
 use super::{Commodity,Equipment,Laser,LaserPosition,Rating,Rank};
 
 pub const SAVE_SIZE: usize = 102;
 
-pub struct State {
-    data: [u8; SAVE_SIZE],
+pub struct State<S: Storage> {
+    storage: S,
 }
 
-impl State {
-    pub fn load(path: impl AsRef<Path>) -> io::Result<Self> {
-        let bytes = fs::read(path)?;
+impl<S: Storage> State<S> {
+    pub fn new(storage: S) -> Self {
+        Self { storage }
+    }
 
-        if bytes.len() != SAVE_SIZE {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "Invalid save size: expected {SAVE_SIZE}, got {}",
-                    bytes.len()
-                ),
-            ));
-        }
-
-        let mut data = [0u8; SAVE_SIZE];
-        data.copy_from_slice(&bytes);
-
-        Ok(Self { data })
+    fn data(&self) -> &[u8; SAVE_SIZE] {
+        self.storage.as_bytes()
     }
 
     // Имя пилота (#00–#0A)
     pub fn pilot_name(&self) -> String {
-        let bytes = &self.data[0x00..0x0B];
+        let bytes = &self.data()[0x00..0x0B];
 
         let end = bytes
             .iter()
@@ -47,15 +33,15 @@ impl State {
 
     // Правовой статус (#0B)
     pub fn legal_status(&self) -> u8 {
-        self.data[0x0B]
+        self.data()[0x0B]
     }
 
     // Очки боевого опыта (#0C–#0E)
     pub fn rating_points(&self) -> u32 {
         let value = u32::from_le_bytes([
-            self.data[0x0C],
-            self.data[0x0D],
-            self.data[0x0E],
+            self.data()[0x0C],
+            self.data()[0x0D],
+            self.data()[0x0E],
             0,
         ]);
 
@@ -63,7 +49,7 @@ impl State {
     }
 
     pub fn rating_data(&self) -> [u8; 3] {
-        self.data[0x0C..0x0F].try_into().unwrap()
+        self.data()[0x0C..0x0F].try_into().unwrap()
     }
 
     pub fn rating(&self) -> Rating {
@@ -72,9 +58,9 @@ impl State {
 
     // Воинское звание (#0E, #3B)
     pub fn rank(&self) -> Option<String> {
-        let rating2 = self.data[0x0E];
+        let rating2 = self.data()[0x0E];
 
-        if self.data[0x3B] == 0 || rating2 & 0x80 == 0 {
+        if self.data()[0x3B] == 0 || rating2 & 0x80 == 0 {
             return None;
         }
 
@@ -99,12 +85,12 @@ impl State {
 
     // Флаг выдачи миссии при следующем гиперпереходе
     pub fn mission_pending(&self) -> bool {
-        self.data[0x10] & 0x80 != 0
+        self.data()[0x10] & 0x80 != 0
     }
 
     // Номер галактики (#11), нумерация с нуля
     pub fn galaxy_number(&self) -> u8 {
-        self.data[0x11]+1
+        self.data()[0x11]+1
     }
 
     // Деньги (#12–#15)
@@ -117,20 +103,20 @@ impl State {
 
     // Торговый seed (#16)
     pub fn market_seed(&self) -> u8 {
-        self.data[0x16]
+        self.data()[0x16]
     }
 
     // Содержимое трюма (#17–#27)
     pub fn cargo(&self) -> impl Iterator<Item = (Commodity, u8)> + '_ {
         Commodity::all()
             .map(|commodity| {
-                (commodity, self.data[0x17 + commodity.index()])
+                (commodity, self.data()[0x17 + commodity.index()])
             })
     }
 
    // Свободное место в трюме (#28)
     pub fn free_cargo(&self) -> u8 {
-        self.data[0x28]
+        self.data()[0x28]
     }
 
     // Лазеры (#29–#2C)
@@ -162,36 +148,36 @@ impl State {
             LaserPosition::Right => 0x2C,
         };
 
-        self.data[offset]
+        self.data()[offset]
     }
 
     // Состояние миссии 1 (#2D)
     pub fn mission1_state(&self) -> u8 {
-        self.data[0x2D]
+        self.data()[0x2D]
     }
 
     // Топливо (#2E)
     pub fn fuel(&self) -> Tenths {
-        Tenths(self.data[0x2E] as u32)
+        Tenths(self.data()[0x2E] as u32)
     }
 
     // Количество ракет (#2F)
     pub fn missiles(&self) -> u8 {
-        self.data[0x2F]
+        self.data()[0x2F]
     }
 
     // Оборудование корабля
     pub fn equipment(&self) -> impl Iterator<Item = (Equipment, u8)> + '_ {
         Equipment::all().map(|equipment| {
             let value = match equipment {
-                Equipment::LargeCargoBay => self.data[0x30],
-                Equipment::EcmSystem => self.data[0x31],
-                Equipment::FuelScoops => self.data[0x34],
-                Equipment::EscapePod => self.data[0x35],
-                Equipment::EnergyBomb => self.data[0x36],
-                Equipment::EnergyUnit => self.data[0x37],
-                Equipment::DockingComputer => self.data[0x38],
-                Equipment::GalacticHyperspace => self.data[0x39],
+                Equipment::LargeCargoBay => self.data()[0x30],
+                Equipment::EcmSystem => self.data()[0x31],
+                Equipment::FuelScoops => self.data()[0x34],
+                Equipment::EscapePod => self.data()[0x35],
+                Equipment::EnergyBomb => self.data()[0x36],
+                Equipment::EnergyUnit => self.data()[0x37],
+                Equipment::DockingComputer => self.data()[0x38],
+                Equipment::GalacticHyperspace => self.data()[0x39],
             };
 
             (equipment, equipment_quantity(value))
@@ -200,100 +186,100 @@ impl State {
 
     // Это корабль Cobra Mk IV (#3A)
     pub fn is_cobra_mk4(&self) -> bool {
-        self.data[0x3A] != 0
+        self.data()[0x3A] != 0
     }
 
     // Seed для галактики (#3C-41)
     pub fn galaxy_seed(&self) -> [u8; 6] {
-        self.data[0x3C..0x42].try_into().unwrap()
+        self.data()[0x3C..0x42].try_into().unwrap()
     }
 
     // Снимок текущей планетной системы .(#42-#47)
     pub fn planet_data(&self) -> [u8; 6] {
-        self.data[0x42..0x48].try_into().unwrap()
+        self.data()[0x42..0x48].try_into().unwrap()
     }
     // Координата Y текущей планетной системы
     pub fn planet_y(&self) -> u8 {
-        self.data[0x43]
+        self.data()[0x43]
     }
     // Координата X текущей планетной системы
     pub fn planet_x(&self) -> u8 {
-        self.data[0x45]
+        self.data()[0x45]
     }
 
     // Технологический уровень планеты (#48)
     pub fn planet_tech_level(&self) -> u8 {
-        self.data[0x48]
+        self.data()[0x48]
     }
 
     // Тип правительства (#49)
     pub fn planet_government(&self) -> u8 {
-        self.data[0x49]
+        self.data()[0x49]
     }
 
     // Количество товара на станции (#4A–#5A)
     pub fn market(&self) -> impl Iterator<Item = (Commodity, u8)> + '_ {
         Commodity::all()
             .map(|commodity| {
-                (commodity, self.data[0x4A + commodity.index()])
+                (commodity, self.data()[0x4A + commodity.index()])
             })
     }
 
     // Этап миссии 3 (#5B)
     pub fn mission3_state(&self) -> u8 {
-        self.data[0x5B] & 0x07
+        self.data()[0x5B] & 0x07
     }
     // База в миссии 3 уничтожена
     pub fn mission3_station_destroyed(&self) -> bool {
-        self.data[0x5B] & 0x08 != 0
+        self.data()[0x5B] & 0x08 != 0
     }
 
     // Байт миссий и дополнительного оборудования для них (#5C)
     pub fn has_ecm_system_jammer(&self) -> bool {
-        self.data[0x5C] & 0x80 != 0
+        self.data()[0x5C] & 0x80 != 0
     }
 
     // Координаты солнца (#5D-#65)
     pub fn sun_coordinates(&self) -> [u8; 9] {
-        self.data[0x5D..0x66].try_into().unwrap()
+        self.data()[0x5D..0x66].try_into().unwrap()
     }
 
     pub fn has_cloaking_device(&self) -> bool {
-        self.data[0x5C] & 0x40 != 0
+        self.data()[0x5C] & 0x40 != 0
     }
 
     pub fn mission1_flag(&self) -> bool {
-        self.data[0x5C] & 0x01 != 0
+        self.data()[0x5C] & 0x01 != 0
     }
 
     pub fn mission2_flag(&self) -> bool {
-        self.data[0x5C] & 0x02 != 0
+        self.data()[0x5C] & 0x02 != 0
     }
 
     pub fn mission3_flag(&self) -> bool {
-        self.data[0x5C] & 0x04 != 0
+        self.data()[0x5C] & 0x04 != 0
     }
 
     pub fn mission3_completed(&self) -> bool {
-        self.data[0x5C] & 0x08 != 0
+        self.data()[0x5C] & 0x08 != 0
     }
 
     pub fn no_trade(&self) -> bool {
-        self.data[0x5C] & 0x20 != 0
+        self.data()[0x5C] & 0x20 != 0
     }
 
     // Чтение двух байтов в формате little-endian
     fn read_u16(&self, offset: usize) -> u16 {
         u16::from_le_bytes([
-            self.data[offset],
-            self.data[offset + 1],
+            self.data()[offset],
+            self.data()[offset + 1],
         ])
     }
 
     // Доступ к исходным данным
     #[allow(dead_code)]
     pub fn as_bytes(&self) -> &[u8; SAVE_SIZE] {
-        &self.data
+        &self.data()
     }
 }
 

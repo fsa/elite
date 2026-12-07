@@ -1,6 +1,6 @@
 use std::env;
 use std::process;
-use commander::{State, Equipment};
+use commander::{State, Equipment, MemoryStorage};
 use std::error::Error;
 
 #[path = "../commander/mod.rs"]
@@ -23,7 +23,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         process::exit(1);
     });
 
-    let commander = State::load(&path)?;
+    let storage = MemoryStorage::load(path)?;
+    let commander = State::new(storage);
 
     // #00-#0A
     println!("Pilot: {}", commander.pilot_name());

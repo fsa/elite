@@ -1,6 +1,6 @@
 // Чтение сохранения игры и его декодирование
 // Модуль находится в разработке
-
+mod storage;
 mod state;
 mod commodity;
 mod equipment;
@@ -9,6 +9,7 @@ mod rating;
 mod rank;
 mod tenths;
 
+pub use storage::{MemoryStorage, Storage};
 pub use state::State;
 pub use commodity::Commodity;
 pub use equipment::Equipment;
