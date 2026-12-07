@@ -103,6 +103,7 @@ fn alt_d_toggles_debug_panel() {
     assert!(!app.debug_panel);
 
     // Без Alt `D` остаётся игровой клавишей и полосу не трогает.
+    app.alt = false;
     app.key_event(KeyCode::KeyD, true, false);
     assert!(!app.debug_panel);
 
