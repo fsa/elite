@@ -27,6 +27,11 @@ const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
 /// (`Pause_24Int` в `sub_D162`) и только потом входит в `sub_E1F7`, поэтому
 /// окно ожидания должно покрывать печать сообщения и обе паузы.
 const MISSION_WAIT_FRAMES: u16 = 240;
+/// Сколько раз нативный рынок повторяет `3`, пока original не готов принять
+/// сдачу. После загрузки станция ещё инициализируется (несколько сотен
+/// кадров), и первый импульс клавиши может потеряться; каждый повтор даёт
+/// original ещё одно окно `MISSION_WAIT_FRAMES` на выход к циклу рынка.
+const MISSION_PRESS_ATTEMPTS: u8 = 4;
 /// Перехват чтения `PressKeyPrnSymbol` в цикле `sub_E1F7`.
 ///
 /// Обычный опрос матрицы успевает перезаписать символ до того, как Z80
@@ -1102,6 +1107,14 @@ impl App<'_> {
         }
     }
 
+    /// Проверить по живым байтам, что original ещё может сдать беженцев.
+    /// Копия компонента не двигает его очередь сообщений.
+    fn unload_still_available(&self) -> bool {
+        let mut missions = self.missions.clone();
+        missions.update(&self.machine.mem);
+        missions.thanks_available()
+    }
+
     /// Начать короткий сеанс миссионных проверок из нативного рынка.
     ///
     /// Нативный слой не решает, выдаст ли миссию original: он только видит,
@@ -1135,6 +1148,7 @@ impl App<'_> {
             step: MarketMissionStep::Press,
             accept: true,
             frames: 0,
+            attempts: 0,
         });
         self.pending_key = matrix_pos(if buy {
             KeyCode::Digit2
@@ -1161,6 +1175,7 @@ impl App<'_> {
             MarketMissionStep::Press => {
                 // Один короткий импульс: original не должен обработать клавишу
                 // несколько раз и сам уйти в обычную торговлю.
+                session.attempts = session.attempts.saturating_add(1);
                 self.forward_pending_key();
                 self.machine.run_frames(1);
                 self.machine.release_all_keys();
@@ -1185,15 +1200,28 @@ impl App<'_> {
                         session.step = MarketMissionStep::Thanks;
                     }
                     _ if session.frames >= MISSION_WAIT_FRAMES => {
-                        // Миссии нет: original успел открыть обычное меню. `L`
-                        // закрывает его, а сделку применяет нативный экран.
-                        self.pending_key = matrix_pos(KeyCode::KeyL);
-                        self.forward_pending_key();
-                        self.machine.run_frames(2);
-                        self.machine.release_all_keys();
-                        self.apply_market_trade(session.buy);
-                        self.end_market_mission();
-                        return true;
+                        // После загрузки станция ещё инициализируется, и
+                        // первый `3` original может не увидеть. Пока сдача
+                        // остаётся доступной, повторяем импульс, давая Z80
+                        // ещё одно окно на выход к циклу рынка.
+                        if !session.buy
+                            && session.attempts < MISSION_PRESS_ATTEMPTS
+                            && self.unload_still_available()
+                        {
+                            self.pending_key = matrix_pos(KeyCode::Digit3);
+                            session.step = MarketMissionStep::Press;
+                            session.frames = 0;
+                        } else {
+                            // Миссии нет: original успел открыть обычное меню. `L`
+                            // закрывает его, а сделку применяет нативный экран.
+                            self.pending_key = matrix_pos(KeyCode::KeyL);
+                            self.forward_pending_key();
+                            self.machine.run_frames(2);
+                            self.machine.release_all_keys();
+                            self.apply_market_trade(session.buy);
+                            self.end_market_mission();
+                            return true;
+                        }
                     }
                     _ => {}
                 }

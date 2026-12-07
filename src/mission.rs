@@ -242,15 +242,19 @@ impl Missions {
     }
 
     /// Пассажиры доставлены: в трюме ещё сидят беженцы, а `PilotMission1`
-    /// original уже снял в начале прыжка. Сдача распознаётся по битам
-    /// `PilotExtWeapon` и активной войне, как в `sub_7FA1`.
+    /// original уже снял в начале прыжка.
+    ///
+    /// `sub_7FA1` проверяет ещё `PilotTargonWar >= 2`, но при меньшем значении
+    /// выходит по `ret c` с `Z = 0`, а `Cmd_3_SellProducrs` смотрит именно `Z`.
+    /// Поэтому original разрешает сдачу и без войны; нативный слой повторяет
+    /// фактическое поведение вызывающего кода, а не строгую проверку `sub_7FA1`.
     pub fn thanks_available(&self) -> bool {
         if self.info.ext_weapon & (EXT_REFUGEES | EXT_ISSUED) != EXT_REFUGEES | EXT_ISSUED
             || self.marines()
         {
             return false;
         }
-        self.info.mission1 == 0 && self.info.targon_war >= 2
+        self.info.mission1 == 0
     }
 
     /// Триггер Nova уже сработал при гиперпрыжке, но пассажиры ещё не взяты.
@@ -319,6 +323,23 @@ mod tests {
             !m.thanks_available(),
             "десант сдаётся не через диалог беженцев"
         );
+    }
+
+    /// `Cmd_3_SellProducrs` смотрит `Z`, а `sub_7FA1` при войне меньше 2
+    /// выходит по `ret c` с `Z = 0`: original считает сдачу успешной.
+    #[test]
+    fn refugees_unload_without_targon_war() {
+        for war in [0u8, 1] {
+            let mut m = Missions::default();
+            let mut memory = mem();
+            memory[0xD08F] = war;
+            memory[0xD0B0] = EXT_REFUGEES | EXT_ISSUED;
+            m.update(&memory);
+            assert!(
+                m.thanks_available(),
+                "сдача заблокирована при PilotTargonWar = {war}"
+            );
+        }
     }
 
     #[test]
