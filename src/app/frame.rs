@@ -380,13 +380,6 @@ impl App<'_> {
             self.machine.release_joystick();
             self.pending_key = None;
             self.play_frame_audio(false);
-        } else if self.mission_complete_prompt.is_some() {
-            // Пока игрок читает сообщение о сдаче миссии, Z80 стоит на экране
-            // капитана: ввод в игру не уходит, как и в диалоге миссии.
-            self.machine.release_all_keys();
-            self.machine.release_joystick();
-            self.pending_key = None;
-            self.play_frame_audio(false);
         } else if self.mission3_session.is_some() {
             // Диалог 3-й миссии original начал сам (обычно после стыковки).
             let ran = self.step_mission3_session(z80_frames);
@@ -395,10 +388,19 @@ impl App<'_> {
         } else if self.market_mission.is_some() {
             // Нативный рынок на несколько кадров отдаёт Z80 клавишу `2`/`3`.
             // Пока original показывает запрос миссии, эмулятор снова стоит:
-            // ответ `Y/N` приходит из нативного диалога.
+            // ответ `Y/N` приходит из нативного диалога. После сдачи окно уже
+            // показано, но Z80 продолжает печатать благодарность, поэтому
+            // сеанс идёт первым.
             let ran = self.step_market_mission(z80_frames);
             emulator_ran = ran;
             self.play_frame_audio(ran);
+        } else if self.mission_complete_prompt.is_some() {
+            // Окно сдачи без активного сеанса: Z80 стоит на экране капитана,
+            // ввод в игру не уходит.
+            self.machine.release_all_keys();
+            self.machine.release_joystick();
+            self.pending_key = None;
+            self.play_frame_audio(false);
         } else if self.station_native {
             if !self.state.menu && z80_frames > 0 {
                 self.machine.release_all_keys();
@@ -858,8 +860,8 @@ impl App<'_> {
             );
         }
         // Синее сообщение сдачи original показывается поверх страницы captain.
-        if self.mission_complete_prompt.is_some() {
-            crate::ui::mission::draw_completion(&mut self.machine.hd);
+        if let Some(prompt) = self.mission_complete_prompt {
+            crate::ui::mission::draw_completion(&mut self.machine.hd, prompt.thanks);
         }
         // Диалог миссии — самый верхний слой: под ним остаётся экран original.
         if let Some(prompt) = self.mission_prompt {

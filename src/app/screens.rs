@@ -21,12 +21,13 @@ use crate::world;
 const MISSION_PROMPT_READ_PC: u16 = 0xE1FD;
 /// Сколько кадров ждать следующий диалог после согласия на 3-ю миссию.
 const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
-/// Сколько кадров ждать, пока original покажет вопрос миссии или инвентарь.
-///
-/// Благодарность первой миссии original печатает с многокадровой паузой
-/// (`Pause_24Int` в `sub_D162`) и только потом входит в `sub_E1F7`, поэтому
-/// окно ожидания должно покрывать печать сообщения и обе паузы.
+/// Сколько кадров ждать, пока original покажет вопрос миссии, выйдет в
+/// инвентарь или откроет обычное меню.
 const MISSION_WAIT_FRAMES: u16 = 240;
+/// Сколько кадров ждать вторую строку благодарности после того, как original
+/// уже принял сдачу. Окно показывается сразу по сбросу бита 5, а строка
+/// добавляется позже, когда `sub_D148` дойдёт до цикла `sub_E1F7`.
+const MISSION_THANKS_WAIT_FRAMES: u16 = MISSION_WAIT_FRAMES * 4;
 /// Сколько раз нативный рынок повторяет `3`, пока original не готов принять
 /// сдачу. После загрузки станция ещё инициализируется, и первый импульс
 /// клавиши может потеряться. Импульс повторяется раз в
@@ -1119,6 +1120,14 @@ impl App<'_> {
         missions.thanks_available()
     }
 
+    /// Проверить по живым байтам, что пассажиры ещё в трюме. Сброс бита 5
+    /// означает, что original принял сдачу и снял беженцев.
+    fn refugees_aboard(&self) -> bool {
+        let mut missions = self.missions.clone();
+        missions.update(&self.machine.mem);
+        missions.refugees_aboard()
+    }
+
     /// Начать короткий сеанс миссионных проверок из нативного рынка.
     ///
     /// Нативный слой не решает, выдаст ли миссию original: он только видит,
@@ -1153,6 +1162,7 @@ impl App<'_> {
             accept: true,
             frames: 0,
             attempts: 0,
+            refugees: !buy && self.refugees_aboard(),
         });
         self.pending_key = matrix_pos(if buy {
             KeyCode::Digit2
@@ -1200,8 +1210,22 @@ impl App<'_> {
                         session.step = MarketMissionStep::Prompt;
                     }
                     Some(mission::MissionMessage::RefugeeThanks) => {
-                        self.mission_complete_prompt = Some(MissionCompletePrompt);
+                        self.mission_complete_prompt = Some(MissionCompletePrompt {
+                            thanks: true,
+                            dismiss_requested: false,
+                        });
                         session.step = MarketMissionStep::Thanks;
+                    }
+                    // Original снял пассажиров, но благодарность ещё печатает
+                    // и может продолжать показывать рынок. Окно появляется
+                    // сразу, последняя строка добавится по `RefugeeThanks`.
+                    _ if session.refugees && !self.refugees_aboard() => {
+                        self.mission_complete_prompt = Some(MissionCompletePrompt {
+                            thanks: false,
+                            dismiss_requested: false,
+                        });
+                        session.step = MarketMissionStep::WaitThanks;
+                        session.frames = 0;
                     }
                     // После загрузки станция ещё инициализируется, и первый `3`
                     // original может не увидеть. Пока сдача остаётся доступной,
@@ -1250,6 +1274,40 @@ impl App<'_> {
                 // его поверх и ждёт Enter, не отдавая клавишу в Z80.
                 return false;
             }
+            MarketMissionStep::WaitThanks => {
+                // Окно уже показано без последней строки, но original ещё
+                // печатает благодарность. Даём ему кадры, пока не появится
+                // событие `RefugeeThanks`.
+                self.machine.release_all_keys();
+                self.machine.run_frames(1);
+                session.frames += 1;
+                match self.poll_z80_mission_message() {
+                    Some(mission::MissionMessage::RefugeeThanks) => {
+                        let dismissed = self
+                            .mission_complete_prompt
+                            .is_some_and(|prompt| prompt.dismiss_requested);
+                        if dismissed {
+                            // Enter нажали до появления строки: закрываем окно,
+                            // как только original вошёл в цикл ожидания.
+                            self.mission_complete_prompt = None;
+                            session.step = MarketMissionStep::AnswerThanks;
+                        } else if let Some(prompt) = self.mission_complete_prompt.as_mut() {
+                            prompt.thanks = true;
+                            session.step = MarketMissionStep::Thanks;
+                        }
+                    }
+                    Some(_) => {}
+                    None if session.frames >= MISSION_THANKS_WAIT_FRAMES => {
+                        // Original так и не дошёл до благодарности. Сдача уже
+                        // применена, поэтому не держим игрока в окне.
+                        self.machine.invalidate_game_snapshot();
+                        self.end_market_mission();
+                        self.open_inventory();
+                        return true;
+                    }
+                    None => {}
+                }
+            }
             MarketMissionStep::AnswerThanks => {
                 self.machine.release_all_keys();
                 self.machine.mission_answer = 0x0D;
@@ -1289,10 +1347,21 @@ impl App<'_> {
 
     /// Подтвердить синее окно благодарности: следующий кадр сеанса передаст
     /// original клавишу и завершит сдачу миссии.
+    ///
+    /// Пока вторая строка ещё не появилась, original не стоит в цикле
+    /// ожидания. Такой Enter запоминаем и отдаём, как только `WaitThanks`
+    /// увидит благодарность.
     pub(super) fn acknowledge_mission_completion(&mut self) {
-        self.mission_complete_prompt = None;
-        if let Some(session) = self.market_mission.as_mut() {
-            session.step = MarketMissionStep::AnswerThanks;
+        let ready = self
+            .mission_complete_prompt
+            .is_some_and(|prompt| prompt.thanks);
+        if ready {
+            self.mission_complete_prompt = None;
+            if let Some(session) = self.market_mission.as_mut() {
+                session.step = MarketMissionStep::AnswerThanks;
+            }
+        } else if let Some(prompt) = self.mission_complete_prompt.as_mut() {
+            prompt.dismiss_requested = true;
         }
     }
 

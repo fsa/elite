@@ -72,18 +72,24 @@ pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
 }
 
 /// Нарисовать синее сообщение original после доставки пассажиров.
-pub(crate) fn draw_completion(frame: &mut Frame) {
+///
+/// `thanks` включает вторую строку: original печатает её позже, с паузой и
+/// звуковым эффектом, поэтому окно появляется сразу после сдачи, а строка
+/// добавляется по событию благодарности.
+pub(crate) fn draw_completion(frame: &mut Frame, thanks: bool) {
     draw_screen(frame, COMPLETE_BG, "Mission Complete", |frame, area| {
         let y = area.top + area.step * 4;
         frame.draw_text(ZX_FONT, area.x, y, "You Have Saved Our Lives!", WHITE, area.scale);
-        frame.draw_text(
-            ZX_FONT,
-            area.x,
-            y + area.step * 2,
-            "Thank You, Commander!",
-            WHITE,
-            area.scale,
-        );
+        if thanks {
+            frame.draw_text(
+                ZX_FONT,
+                area.x,
+                y + area.step * 2,
+                "Thank You, Commander!",
+                WHITE,
+                area.scale,
+            );
+        }
         frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
     });
 }
@@ -349,7 +355,7 @@ mod tests {
     #[test]
     fn completion_dialog_is_blue_with_white_text() {
         let mut frame = Frame::new(256, 192);
-        draw_completion(&mut frame);
+        draw_completion(&mut frame, true);
         let blue = frame
             .pixels()
             .iter()
@@ -372,7 +378,7 @@ mod tests {
                 |f| draw_prompt(f, true, false),
                 QUESTION_BG,
             ),
-            ("completion", draw_completion, COMPLETE_BG),
+            ("completion", |f| draw_completion(f, true), COMPLETE_BG),
         ];
         for (name, draw, fill) in scenarios {
             let mut frame = Frame::new(256, 192);
@@ -414,7 +420,7 @@ mod tests {
         let frame_line = crate::cockpit::LINE as usize;
         let scenarios: [(&str, fn(&mut Frame)); 2] = [
             ("mission", |f| draw_prompt(f, true, false)),
-            ("completion", draw_completion),
+            ("completion", |f| draw_completion(f, true)),
         ];
         for (name, draw) in scenarios {
             let mut frame = Frame::new(256, 192);
