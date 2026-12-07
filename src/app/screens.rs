@@ -28,10 +28,14 @@ const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
 /// окно ожидания должно покрывать печать сообщения и обе паузы.
 const MISSION_WAIT_FRAMES: u16 = 240;
 /// Сколько раз нативный рынок повторяет `3`, пока original не готов принять
-/// сдачу. После загрузки станция ещё инициализируется (несколько сотен
-/// кадров), и первый импульс клавиши может потеряться; каждый повтор даёт
-/// original ещё одно окно `MISSION_WAIT_FRAMES` на выход к циклу рынка.
-const MISSION_PRESS_ATTEMPTS: u8 = 4;
+/// сдачу. После загрузки станция ещё инициализируется, и первый импульс
+/// клавиши может потеряться. Импульс повторяется раз в
+/// `MISSION_PRESS_RETRY_FRAMES`, поэтому готовность original замечается почти
+/// сразу; произведение констант сохраняет прежний общий запас ожидания
+/// (`MISSION_WAIT_FRAMES * 4`).
+const MISSION_PRESS_ATTEMPTS: u8 = 120;
+/// Через сколько кадров после неудачного импульса повторить `3`.
+const MISSION_PRESS_RETRY_FRAMES: u16 = 8;
 /// Перехват чтения `PressKeyPrnSymbol` в цикле `sub_E1F7`.
 ///
 /// Обычный опрос матрицы успевает перезаписать символ до того, как Z80
@@ -1199,29 +1203,31 @@ impl App<'_> {
                         self.mission_complete_prompt = Some(MissionCompletePrompt);
                         session.step = MarketMissionStep::Thanks;
                     }
+                    // После загрузки станция ещё инициализируется, и первый `3`
+                    // original может не увидеть. Пока сдача остаётся доступной,
+                    // повторяем импульс часто: как только original освободится,
+                    // он получит клавишу через несколько кадров, а не после
+                    // полного окна `MISSION_WAIT_FRAMES`. Общий запас попыток
+                    // сохраняет прежнее время ожидания.
+                    _ if !session.buy
+                        && session.attempts < MISSION_PRESS_ATTEMPTS
+                        && session.frames >= MISSION_PRESS_RETRY_FRAMES
+                        && self.unload_still_available() =>
+                    {
+                        self.pending_key = matrix_pos(KeyCode::Digit3);
+                        session.step = MarketMissionStep::Press;
+                        session.frames = 0;
+                    }
                     _ if session.frames >= MISSION_WAIT_FRAMES => {
-                        // После загрузки станция ещё инициализируется, и
-                        // первый `3` original может не увидеть. Пока сдача
-                        // остаётся доступной, повторяем импульс, давая Z80
-                        // ещё одно окно на выход к циклу рынка.
-                        if !session.buy
-                            && session.attempts < MISSION_PRESS_ATTEMPTS
-                            && self.unload_still_available()
-                        {
-                            self.pending_key = matrix_pos(KeyCode::Digit3);
-                            session.step = MarketMissionStep::Press;
-                            session.frames = 0;
-                        } else {
-                            // Миссии нет: original успел открыть обычное меню. `L`
-                            // закрывает его, а сделку применяет нативный экран.
-                            self.pending_key = matrix_pos(KeyCode::KeyL);
-                            self.forward_pending_key();
-                            self.machine.run_frames(2);
-                            self.machine.release_all_keys();
-                            self.apply_market_trade(session.buy);
-                            self.end_market_mission();
-                            return true;
-                        }
+                        // Миссии нет: original успел открыть обычное меню. `L`
+                        // закрывает его, а сделку применяет нативный экран.
+                        self.pending_key = matrix_pos(KeyCode::KeyL);
+                        self.forward_pending_key();
+                        self.machine.run_frames(2);
+                        self.machine.release_all_keys();
+                        self.apply_market_trade(session.buy);
+                        self.end_market_mission();
+                        return true;
                     }
                     _ => {}
                 }
