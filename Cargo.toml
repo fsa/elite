@@ -1,5 +1,6 @@
 [package]
 name = "Elite"
+default-run = "Elite"
 version = "0.4.3"
 edition = "2024"
 
