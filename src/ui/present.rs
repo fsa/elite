@@ -366,7 +366,7 @@ fn draw_save_summary(
         (0x4A, "Market", hex_at(save_data, 0x4A, 6)),
         (0x50, "Market", hex_at(save_data, 0x50, 6)),
         (0x56, "Market", hex_at(save_data, 0x56, 5)),
-        (0x5B, "Mission3", hex_at(save_data, 0x57, 1)),
+        (0x5B, "Mission3", hex_at(save_data, 0x5B, 1)),
         (0x5C, "Missons1-3", hex_at(save_data, 0x5C, 1)),
         (0x5D, "Sun", hex_at(save_data, 0x5D, 6)),
         (0x63, "Sun", hex_at(save_data, 0x63, 3)),
