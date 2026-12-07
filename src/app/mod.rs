@@ -376,6 +376,9 @@ struct App<'a> {
     /// Пока пользователь не задавал ускорение, остаётся `x1` и `Alt+X` ничего
     /// не делает.
     speed_toggle_value: u32,
+    /// Показывать ли отладочную полосу справа. При старте повторяет
+    /// `--debug`, дальше переключается по `Alt+D`.
+    debug_panel: bool,
     /// Что показывать под миниатюрой в отладочной полосе. По умолчанию —
     /// сокращённая сводка; дамп всех байтов включается второй кнопкой.
     debug_view: DebugView,
@@ -495,6 +498,7 @@ impl<'a> App<'a> {
             alt: false,
             speed_multiplier: SPEED_MULTIPLIER_MIN,
             speed_toggle_value: SPEED_MULTIPLIER_MIN,
+            debug_panel: opts.debug,
             debug_view: DebugView::default(),
             save_editor_open: false,
             save_editor_sel: 0,
@@ -598,16 +602,16 @@ impl<'a> App<'a> {
         self.input_char = None;
     }
 
-    /// Размер игровой области окна. В режиме `--debug` справа остаётся
-    /// отладочная полоса шириной [`display::DEBUG_W`] пикселей.
+    /// Размер игровой области окна. Пока видна отладочная полоса, справа
+    /// остаётся [`display::DEBUG_W`] пикселей.
     pub(super) fn game_size(&self, win_w: u32, win_h: u32) -> (u32, u32) {
-        display::game_area(win_w, win_h, self.opts.debug)
+        display::game_area(win_w, win_h, self.debug_panel)
     }
 
-    /// Раскладка ZX-кадра: в отладочном режиме — в левой части окна,
-    /// чтобы не заходить под отладочную полосу.
+    /// Раскладка ZX-кадра: пока видна отладочная полоса, кадр сдвинут влево,
+    /// чтобы не заходить под неё.
     pub(super) fn zx_layout(&self, win_w: u32, win_h: u32) -> display::Layout {
-        display::layout_for(win_w, win_h, self.opts.debug)
+        display::layout_for(win_w, win_h, self.debug_panel)
     }
 
     /// Записать накопленный звук в WAV (если запрошено `--wav`).

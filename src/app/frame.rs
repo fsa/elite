@@ -915,7 +915,7 @@ impl App<'_> {
         }
         // Режим отладки: справа — кадр эмулятора 1:1, кнопки режима и
         // сводка/дамп блока сохранения.
-        if self.opts.debug {
+        if self.debug_panel {
             let layout = world::save_layout_kladov();
             let save = native::commander_block(&self.machine, layout);
             // Кнопка редактора — только в игре: `intro_seen` взведён на заставке.

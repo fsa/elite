@@ -9,7 +9,7 @@
 | Документ | Тема |
 | --- | --- |
 | [startup.md](game-integration/startup.md) | Загрузка и старт: встраиваемые образы, банки памяти, подготовка cold-образа, точка входа `0x7394`, холодный старт, чит `Alt+A` |
-| [modes.md](game-integration/modes.md) | Режимы и переключение: нативный режим против эмулятора, клавиша `` ` ``, меню `Esc`, пауза Кладова, ускорение `Alt+W/S/X`, системный курсор |
+| [modes.md](game-integration/modes.md) | Режимы и переключение: нативный режим против эмулятора, клавиша `` ` ``, меню `Esc`, пауза Кладова, ускорение `Alt+W/S/X`, отладочная полоса `Alt+D`, системный курсор |
 | [station.md](game-integration/station.md) | Нативная станция: заморозка Z80, таблица станционных клавиш, кнопки `G`/`H`, закупка оборудования |
 | [screens.md](game-integration/screens.md) | Нативные экраны: общие правила открытия, экраны цен/планеты/рейтинга, важное ограничение |
 | [chart.md](game-integration/chart.md) | Нативная карта галактики: масштабы `I`/`O`, управление, курсор, поиск планеты |
@@ -24,7 +24,7 @@
 ## Быстрый поиск
 
 - Старт, образы, точка входа → [startup.md](game-integration/startup.md)
-- Режимы, пауза, ускорение `Alt+W/S/X` → [modes.md](game-integration/modes.md)
+- Режимы, пауза, ускорение `Alt+W/S/X`, отладочная полоса `Alt+D` → [modes.md](game-integration/modes.md)
 - Станция, её клавиши, закупка → [station.md](game-integration/station.md)
 - Информационные экраны, цены, рейтинг → [screens.md](game-integration/screens.md)
 - Карта галактики → [chart.md](game-integration/chart.md)

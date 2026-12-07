@@ -86,6 +86,36 @@ fn alt_speed_hotkeys_adjust_multiplier() {
     assert_eq!(app.speed_multiplier, 1);
 }
 
+/// `Alt+D` показывает и скрывает отладочную полосу; при старте её видимость
+/// задаёт только `--debug`. Автоповтор не переключает полосу повторно.
+#[test]
+fn alt_d_toggles_debug_panel() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    assert!(!app.debug_panel);
+
+    app.alt = true;
+    app.key_event(KeyCode::KeyD, true, false);
+    assert!(app.debug_panel);
+    app.key_event(KeyCode::KeyD, true, true);
+    assert!(app.debug_panel);
+    app.key_event(KeyCode::KeyD, true, false);
+    assert!(!app.debug_panel);
+
+    // Без Alt `D` остаётся игровой клавишей и полосу не трогает.
+    app.key_event(KeyCode::KeyD, true, false);
+    assert!(!app.debug_panel);
+
+    // С `--debug` полоса видна сразу, но её можно скрыть.
+    let mut debug_opts = test_options();
+    debug_opts.debug = true;
+    let mut debug_app = App::new(boot(), &debug_opts);
+    assert!(debug_app.debug_panel);
+    debug_app.alt = true;
+    debug_app.key_event(KeyCode::KeyD, true, false);
+    assert!(!debug_app.debug_panel);
+}
+
 /// За один кадр показа выполняется ровно `speed_multiplier` кадров Z80.
 #[test]
 fn emulation_frames_follow_speed_multiplier() {

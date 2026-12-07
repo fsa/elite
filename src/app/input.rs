@@ -1321,6 +1321,16 @@ impl App<'_> {
             self.toggle_fullscreen();
             return true;
         }
+        // Alt+D — показать/скрыть отладочную полосу справа во всех режимах.
+        // При старте её видимость задаёт `--debug`; сама клавиша в матрицу ZX
+        // не уходит, чтобы не сработала как игровая `D`.
+        if code == KeyCode::KeyD && self.alt {
+            self.release_pressed(code);
+            if !repeat {
+                self.debug_panel = !self.debug_panel;
+            }
+            return true;
+        }
         // F10 отсутствует в матрице ZX, но входит в F1–F10 — единственные
         // клавиши, которыми можно вернуться из эмулятора. Возвращает в
         // ранее выбранный нативный экран, как и вторая кнопка `` ` ``. В
@@ -1343,8 +1353,8 @@ impl App<'_> {
             return true;
         }
         // Экран сохранения/загрузки перехватывает весь ввод, включая игровые
-        // клавиши. Системные команды выше (Alt+Enter, F10, Alt+W/S/X, выход в эмулятор) уже
-        // отработаны.
+        // клавиши. Системные команды выше (Alt+Enter, Alt+D, F10, Alt+W/S/X,
+        // выход в эмулятор) уже отработаны.
         if self.save_screen.is_some() {
             self.handle_save_screen_key(code, repeat);
             self.release_pressed(code);

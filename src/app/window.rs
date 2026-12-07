@@ -223,7 +223,7 @@ impl ApplicationHandler for App<'_> {
                 let pressed = state == ElementState::Pressed;
                 // Кнопки отладочной полосы переключают вид под миниатюрой и
                 // не попадают в игру.
-                if self.opts.debug && button == MouseButton::Left && pressed {
+                if self.debug_panel && button == MouseButton::Left && pressed {
                     let out_w = self
                         .window
                         .as_ref()
