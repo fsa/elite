@@ -85,6 +85,9 @@ fn boot_kladov() -> Spectrum {
     load_kladov_image(&mut m);
     set_kladov_cpu(&mut m);
     native::install_save(&mut m, native::KLADOV_SAVE);
+    // Как и `boot::machine`, наблюдаем номер сообщения `sub_D162`: без хука
+    // благодарность первой миссии после загрузки не распознаётся.
+    native::install_mission_message(&mut m);
     m
 }
 
