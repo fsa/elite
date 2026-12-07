@@ -62,6 +62,10 @@ impl State {
         value & 0x3F_FFFF
     }
 
+    pub fn rating_data(&self) -> [u8; 3] {
+        self.data[0x0C..0x0F].try_into().unwrap()
+    }
+
     pub fn rating(&self) -> Rating {
         Rating::from_points(self.rating_points())
     }
@@ -204,19 +208,17 @@ impl State {
         self.data[0x3C..0x42].try_into().unwrap()
     }
 
-    // Снимок текуще планетной системы .(#42-#47)
+    // Снимок текущей планетной системы .(#42-#47)
     pub fn planet_data(&self) -> [u8; 6] {
-        self.data[0x42..0x47].try_into().unwrap()
+        self.data[0x42..0x48].try_into().unwrap()
     }
-
-    // Координата X текущей планетной системы (#45)
-    pub fn planet_x(&self) -> u8 {
-        self.data[0x45]
-    }
-
-    // Координата Y текущей планетной системы (#43)
+    // Координата Y текущей планетной системы
     pub fn planet_y(&self) -> u8 {
         self.data[0x43]
+    }
+    // Координата X текущей планетной системы
+    pub fn planet_x(&self) -> u8 {
+        self.data[0x45]
     }
 
     // Технологический уровень планеты (#48)
@@ -237,7 +239,14 @@ impl State {
             })
     }
 
-    // TODO: Байт миссии 3 (#5B)
+    // Этап миссии 3 (#5B)
+    pub fn mission3_state(&self) -> u8 {
+        self.data[0x5B] & 0x07
+    }
+    // База в миссии 3 уничтожена
+    pub fn mission3_station_destroyed(&self) -> bool {
+        self.data[0x5B] & 0x08 != 0
+    }
 
     // Байт миссий и дополнительного оборудования для них (#5C)
     pub fn has_ecm_system_jammer(&self) -> bool {
