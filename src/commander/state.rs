@@ -161,6 +161,11 @@ impl State {
         self.data[offset]
     }
 
+    // Состояние миссии 1 (#2D)
+    pub fn mission1_state(&self) -> u8 {
+        self.data[0x2D]
+    }
+
     // Топливо (#2E)
     pub fn fuel(&self) -> Tenths {
         Tenths(self.data[0x2E] as u32)
@@ -194,6 +199,36 @@ impl State {
         self.data[0x3A] != 0
     }
 
+    // Seed для галактики (#3C-41)
+    pub fn galaxy_seed(&self) -> [u8; 6] {
+        self.data[0x3C..0x42].try_into().unwrap()
+    }
+
+    // Снимок текуще планетной системы .(#42-#47)
+    pub fn planet_data(&self) -> [u8; 6] {
+        self.data[0x42..0x47].try_into().unwrap()
+    }
+
+    // Координата X текущей планетной системы (#45)
+    pub fn planet_x(&self) -> u8 {
+        self.data[0x45]
+    }
+
+    // Координата Y текущей планетной системы (#43)
+    pub fn planet_y(&self) -> u8 {
+        self.data[0x43]
+    }
+
+    // Технологический уровень планеты (#48)
+    pub fn planet_tech_level(&self) -> u8 {
+        self.data[0x48]
+    }
+
+    // Тип правительства (#49)
+    pub fn planet_government(&self) -> u8 {
+        self.data[0x49]
+    }
+
     // Количество товара на станции (#4A–#5A)
     pub fn market(&self) -> impl Iterator<Item = (Commodity, u8)> + '_ {
         Commodity::all()
@@ -202,6 +237,9 @@ impl State {
             })
     }
 
+    // TODO: Байт миссии 3 (#5B)
+
+    // Байт миссий и дополнительного оборудования для них (#5C)
     pub fn has_ecm_system_jammer(&self) -> bool {
         self.data[0x5C] & 0x80 != 0
     }
