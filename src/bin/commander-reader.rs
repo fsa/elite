@@ -31,6 +31,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     println!("Galaxy: {}", commander.galaxy_number());
     println!("Legal status: {}", commander.legal_status());
+    println!("Rating: {}", commander.rating().name());
+    println!("Rating Points: {}", commander.rating_points());
+    if let Some(rank) = commander.rank() {
+        println!("Rank: {rank}");
+    }
     println!("Hyperjumps: {}", commander.hyperjumps());
     println!("Mission pending: {}", commander.mission_pending());
     println!("Credits: {}", commander.credits());
@@ -38,27 +43,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("Missiles: {}", commander.missiles());
     println!("Free cargo: {}", commander.free_cargo());
     println!("Market Seed: {}", commander.market_seed());
-    println!();
 
-    println!("Cargo");
-    println!("-------------------------");
+    println!("\nCargo\n-------------------------");
     for (commodity, quantity) in commander.cargo() {
         println!("{commodity:<20}{quantity:>4}");
     }
-    println!();
 
-    println!("Market");
-    println!("-------------------------");
+    println!("\nMarket\n-------------------------");
     for (commodity, quantity) in commander.market() {
         println!("{commodity:<20}{quantity:>4}");
     }
-    println!();
 
     println!("\nEquipment\n-------------------------");
-    if commander.has_ecm_system_jammer() {
-        println!("E.C.M. System Jammer");
-    }
     for (equipment, quantity) in commander.equipment() {
+        if quantity==0 {
+            continue;
+        }
         if equipment==Equipment::LargeCargoBay {
             continue;
         }
@@ -73,9 +73,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{name}");
         }
     }
+    for laser in commander.lasers() {
+        println!("{laser}");
+    }
     if commander.has_cloaking_device() {
         println!("Cloaking Device");
-    }
+    }    
 
     Ok(())
 }

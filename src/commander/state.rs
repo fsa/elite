@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use super::tenths::Tenths;
-use super::{Commodity,Equipment};
+use super::{Commodity,Equipment,Laser,LaserPosition,Rating,Rank};
 
 pub const SAVE_SIZE: usize = 102;
 
@@ -50,6 +50,42 @@ impl State {
         self.data[0x0B]
     }
 
+    // Очки боевого опыта (#0C–#0E)
+    pub fn rating_points(&self) -> u32 {
+        let value = u32::from_le_bytes([
+            self.data[0x0C],
+            self.data[0x0D],
+            self.data[0x0E],
+            0,
+        ]);
+
+        value & 0x3F_FFFF
+    }
+
+    pub fn rating(&self) -> Rating {
+        Rating::from_points(self.rating_points())
+    }
+
+    // Воинское звание (#0E, #3B)
+    pub fn rank(&self) -> Option<String> {
+        let rating2 = self.data[0x0E];
+
+        if self.data[0x3B] == 0 || rating2 & 0x80 == 0 {
+            return None;
+        }
+
+        let value = (rating2 >> 1) & 0x07;
+        let rank = Rank::from_value(value)?;
+
+        let mut name = rank.name().to_string();
+
+        if rating2 & 0x40 != 0 {
+            name.push_str(" (In Reserve)");
+        }
+
+        Some(name)
+    }
+
     // Число гиперпереходов (#0F–#10)
     // Старший бит второго байта является отдельным флагом.
     pub fn hyperjumps(&self) -> u16 {
@@ -93,6 +129,38 @@ impl State {
         self.data[0x28]
     }
 
+    // Лазеры (#29–#2C)
+    pub fn lasers(&self) -> impl Iterator<Item = String> + '_ {
+        [
+            LaserPosition::Front,
+            LaserPosition::Rear,
+            LaserPosition::Left,
+            LaserPosition::Right,
+        ]
+        .into_iter()
+        .filter_map(|position| {
+            decode_laser(self.laser_value(position)).map(|laser| {
+                format!("{} {}", position.name(), laser.name())
+            })
+        })
+    }
+
+    #[allow(dead_code)]
+    pub fn has_laser(&self, position: LaserPosition) -> bool {
+        self.laser_value(position) != 0
+    }
+
+    pub fn laser_value(&self, position: LaserPosition) -> u8 {
+        let offset = match position {
+            LaserPosition::Front => 0x29,
+            LaserPosition::Rear => 0x2A,
+            LaserPosition::Left => 0x2B,
+            LaserPosition::Right => 0x2C,
+        };
+
+        self.data[offset]
+    }
+
     // Топливо (#2E)
     pub fn fuel(&self) -> Tenths {
         Tenths(self.data[0x2E] as u32)
@@ -121,7 +189,7 @@ impl State {
         })
     }
 
-    // Это корабль Cobra Mk IV
+    // Это корабль Cobra Mk IV (#3A)
     pub fn is_cobra_mk4(&self) -> bool {
         self.data[0x3A] != 0
     }
@@ -140,6 +208,26 @@ impl State {
 
     pub fn has_cloaking_device(&self) -> bool {
         self.data[0x5C] & 0x40 != 0
+    }
+
+    pub fn mission1_flag(&self) -> bool {
+        self.data[0x5C] & 0x01 != 0
+    }
+
+    pub fn mission2_flag(&self) -> bool {
+        self.data[0x5C] & 0x02 != 0
+    }
+
+    pub fn mission3_flag(&self) -> bool {
+        self.data[0x5C] & 0x04 != 0
+    }
+
+    pub fn mission3_completed(&self) -> bool {
+        self.data[0x5C] & 0x08 != 0
+    }
+
+    pub fn no_trade(&self) -> bool {
+        self.data[0x5C] & 0x20 != 0
     }
 
     // Чтение двух байтов в формате little-endian
@@ -163,5 +251,16 @@ fn equipment_quantity(value: u8) -> u8 {
         0
     } else {
         (!value & 0x7F) + 1
+    }
+}
+
+fn decode_laser(value: u8) -> Option<Laser> {
+    match value {
+        0x01 => Some(Laser::Pulse),
+        0x02 => Some(Laser::Beam),
+        0x03 => Some(Laser::Military),
+        0x04 => Some(Laser::Mining),
+        0x42 => Some(Laser::Super),
+        _ => None,
     }
 }
