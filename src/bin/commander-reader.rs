@@ -125,13 +125,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{commodity:<20}{quantity:>4}");
     }
 
+    // #5B
     println!("\nMission 3 State: {}", commander.mission3_state());
     println!("Mission 3 Station Destroyed: {}", commander.mission3_station_destroyed());
+
+    // #5C
     println!("\nMission 1 Flag: {}", commander.mission1_flag());
     println!("Mission 2 Flag: {}", commander.mission2_flag());
     println!("Mission 3 Flag: {}", commander.mission3_flag());
     println!("Mission 3 Completed: {}", commander.mission3_completed());
-    println!("No Trade Flag/Regugees: {}", commander.no_trade());
+    println!("No Trade Flag/Refugees: {}", commander.no_trade());
+
+    // #5D-#65
+    println!("\nSun Coordinates: {:02X?}", commander.sun_coordinates());
 
     Ok(())
 }

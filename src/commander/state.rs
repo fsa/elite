@@ -253,6 +253,11 @@ impl State {
         self.data[0x5C] & 0x80 != 0
     }
 
+    // Координаты солнца (#5D-#65)
+    pub fn sun_coordinates(&self) -> [u8; 9] {
+        self.data[0x5D..0x66].try_into().unwrap()
+    }
+
     pub fn has_cloaking_device(&self) -> bool {
         self.data[0x5C] & 0x40 != 0
     }
