@@ -136,7 +136,7 @@ fn emulation_frames_follow_speed_multiplier() {
 }
 
 /// На экране эмулятора Enter остаётся игровой клавишей: повторное
-/// нажатие не поднимает нативный инвентарь. Его открывает `F5`, а кнопка
+/// нажатие не поднимает нативный инвентарь. Его открывает `F10`, а кнопка
 /// `` ` `` уходит в эмулятор и возвращает именно инвентарь обратно.
 #[test]
 fn emulator_enter_goes_to_game_and_backquote_restores_inventory() {
@@ -162,8 +162,8 @@ fn emulator_enter_goes_to_game_and_backquote_restores_inventory() {
     assert_eq!(app.machine.keyboard[row] & (1 << bit), 0, "Enter не ушёл в игру");
     app.key_event(KeyCode::Enter, false, false);
 
-    app.key_event(KeyCode::F5, true, false);
-    assert!(app.inventory.is_active(), "F5 не открыл инвентарь из эмулятора");
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "F10 не открыл инвентарь из эмулятора");
 
     app.key_event(KeyCode::Backquote, true, false);
     assert!(!app.inventory.is_active(), "` не скрыл инвентарь");
@@ -320,11 +320,10 @@ fn backquote_restores_last_native_screen() {
     assert_eq!(app.flight.view_dir, flight::ViewDir::Right, "` сбросил вид");
 }
 
-/// F10 не имеет значения в матрице ZX, но входит в Allowed F1–F10 и
-/// возвращает из эмулятора в ранее выбранный нативный экран. В нативном
-/// режиме она остаётся пустой.
+/// F10 открывает нативный инвентарь из любого режима, в том числе из
+/// эмулятора; повторное нажатие не закрывает экран.
 #[test]
-fn f10_returns_from_emulator_to_last_native_screen() {
+fn f10_opens_inventory_from_emulator() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     app.machine.intro_seen = false;
@@ -337,16 +336,11 @@ fn f10_returns_from_emulator_to_last_native_screen() {
     app.key_event(KeyCode::Backquote, true, false);
     assert!(app.station_emulator, "подготовка: эмулятор не включён");
     app.key_event(KeyCode::F10, true, false);
-    assert!(app.sysinfo.active, "F10 не вернул данные о планете");
-    assert!(!app.station_emulator, "F10 не вернул нативный режим");
-
-    app.key_event(KeyCode::Backquote, true, false);
-    assert!(app.station_emulator, "подготовка: эмулятор не включён");
-    app.key_event(KeyCode::F10, true, false);
-    assert!(app.sysinfo.active, "повторный F10 не вернул экран");
-    app.key_event(KeyCode::F10, true, false);
-    assert!(app.sysinfo.active, "F10 в нативном режиме закрыл экран");
+    assert!(app.inventory.is_active(), "F10 не открыл инвентарь из эмулятора");
     assert_eq!(app.pending_key, None, "F10 ушёл в игру");
+
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "повторный F10 закрыл инвентарь");
 }
 
 /// Кнопки управления кораблём уходят в эмулятор из нативного вида полёта

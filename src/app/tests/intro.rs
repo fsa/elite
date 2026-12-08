@@ -14,8 +14,8 @@ fn intro_runs_without_corruption_or_leak() {
     assert!(m.cpu.sp >= 0x4000, "stack leaked: sp=0x{:04X}", m.cpu.sp);
 }
 
-/// На заставке нативные экраны не открываются: F6/F5 игнорируются, пока
-/// игра проигрывает интро. F10 пуста и в эмулятор не передаётся.
+/// На заставке нативные экраны не открываются: F5/F6/F10 игнорируются, пока
+/// игра проигрывает интро.
 #[test]
 fn native_screens_blocked_on_intro() {
     let opts = kladov_options();
@@ -33,15 +33,15 @@ fn native_screens_blocked_on_intro() {
         !app.hdmap.active,
         "F6 не должен открываться на заставке Кладова"
     );
-    app.key_event(KeyCode::F10, true, false);
-    assert!(
-        !app.hdmap.active,
-        "F10 не должен открывать карту"
-    );
     app.key_event(KeyCode::F5, true, false);
     assert!(
-        !app.shop.active && !app.pending_shop,
+        !app.hdmap.active,
         "F5 не должен открываться на заставке Кладова"
+    );
+    app.key_event(KeyCode::F10, true, false);
+    assert!(
+        !app.inventory.is_active(),
+        "F10 не должен открывать инвентарь на заставке Кладова"
     );
     app.key_event(KeyCode::F1, true, false);
     assert!(

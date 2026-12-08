@@ -126,11 +126,11 @@ fn f4_opens_equip_shop_without_f4_or_esc_exit() {
     assert!(!app.shop.active, "F1 не закрыл экран закупки");
 }
 
-/// F5 — вторая клавиша инвентаря. На станции она работает даже поверх
+/// F10 открывает инвентарь. На станции он работает даже поверх
 /// открытой закупки; повторное нажатие не закрывает экран, а цифра `4`
 /// возвращает к закупке.
 #[test]
-fn f5_opens_inventory_on_station_and_digit4_returns_to_shop() {
+fn f10_opens_inventory_on_station_and_digit4_returns_to_shop() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     app.machine.intro_seen = false;
@@ -139,21 +139,21 @@ fn f5_opens_inventory_on_station_and_digit4_returns_to_shop() {
 
     app.key_event(KeyCode::F4, true, false);
     assert!(app.shop.active);
-    app.key_event(KeyCode::F5, true, false);
-    assert!(app.inventory.is_active(), "F5 не открыл инвентарь");
-    assert!(!app.shop.active, "F5 не закрыл закупку");
-    assert_eq!(app.pending_key, None, "F5 отправил клавишу в эмулятор");
-    app.key_event(KeyCode::F5, true, false);
-    assert!(app.inventory.is_active(), "повторный F5 закрыл инвентарь");
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "F10 не открыл инвентарь");
+    assert!(!app.shop.active, "F10 не закрыл закупку");
+    assert_eq!(app.pending_key, None, "F10 отправил клавишу в эмулятор");
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "повторный F10 закрыл инвентарь");
     app.key_event(KeyCode::Digit4, true, false);
     assert!(app.shop.active, "цифра 4 не открыла закупку из инвентаря");
     assert!(!app.inventory.is_active());
 }
 
-/// В полёте F4 остаётся видом вправо, а F5 открывает инвентарь поверх
+/// В полёте F4 остаётся видом вправо, а F10 открывает инвентарь поверх
 /// нативного кокпита, не отправляя клавишу в Z80.
 #[test]
-fn f5_opens_inventory_over_native_flight() {
+fn f10_opens_inventory_over_native_flight() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = 0;
@@ -166,10 +166,10 @@ fn f5_opens_inventory_over_native_flight() {
     assert_eq!(app.flight.view_dir, flight::ViewDir::Right);
     assert!(!app.shop.active, "F4 открыл закупку в полёте");
 
-    app.key_event(KeyCode::F5, true, false);
-    assert!(app.inventory.is_active(), "F5 не открыл инвентарь в полёте");
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "F10 не открыл инвентарь в полёте");
     assert!(!app.flight.active, "инвентарь оставил вид поверх себя");
-    assert_eq!(app.pending_key, None, "F5 отправил клавишу в эмулятор");
+    assert_eq!(app.pending_key, None, "F10 отправил клавишу в эмулятор");
 }
 
 /// Enter из нативного режима станции открывает инвентарь: данные берутся
@@ -276,8 +276,8 @@ fn inventory_stays_open_in_flight_across_frames() {
 
     app.key_event(KeyCode::F1, true, false);
     assert!(app.flight.active, "подготовка: нативный полёт не открылся");
-    app.key_event(KeyCode::F5, true, false);
-    assert!(app.inventory.is_active(), "F5 не открыл инвентарь в полёте");
+    app.key_event(KeyCode::F10, true, false);
+    assert!(app.inventory.is_active(), "F10 не открыл инвентарь в полёте");
 
     app.ensure_native_flight_in_space();
     app.sync_state();

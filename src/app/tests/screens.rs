@@ -581,10 +581,9 @@ fn f9_opens_captain_alternative() {
     assert_eq!(app.pending_key, None, "F9 в полёте не должен отдавать L эмулятору");
 }
 
-/// Повторный F6 на открытой карте ставит масштаб «вся галактика», как I,
-/// и не передаёт управление эмулятору.
+/// F5/F6 на открытой карте переключают масштаб как I/O.
 #[test]
-fn f6_on_open_map_switches_to_galaxy_scale() {
+fn f5_f6_switch_map_mode() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     app.machine.intro_seen = false;
@@ -594,9 +593,15 @@ fn f6_on_open_map_switches_to_galaxy_scale() {
     assert!(app.hdmap.active, "подготовка: карта не открылась");
     assert_eq!(app.hdmap.mode(), hdmap::MapMode::Local);
 
+    app.key_event(KeyCode::F5, true, false);
+    assert!(app.hdmap.active, "F5 закрыл карту");
+    assert_eq!(app.hdmap.mode(), hdmap::MapMode::Galaxy);
+    assert!(app.station_native, "F5 отдал управление эмулятору");
+    assert_eq!(app.pending_key, None, "F5 отправил клавишу в игру");
+
     app.key_event(KeyCode::F6, true, false);
     assert!(app.hdmap.active, "F6 закрыл карту");
-    assert_eq!(app.hdmap.mode(), hdmap::MapMode::Galaxy);
+    assert_eq!(app.hdmap.mode(), hdmap::MapMode::Local);
     assert!(app.station_native, "F6 отдал управление эмулятору");
     assert_eq!(app.pending_key, None, "F6 отправил клавишу в игру");
 }
