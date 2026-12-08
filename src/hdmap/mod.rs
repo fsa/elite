@@ -31,6 +31,13 @@
 
 use crate::display::Frame;
 use crate::galaxy::{self, FIELD_HEIGHT, FIELD_TOP, GalaxyLayout, Planet};
+use std::time::{Duration, Instant};
+
+const MINIMAP_W: i32 = 256;
+const MINIMAP_H: i32 = 128;
+const MINIMAP_GAP: i32 = 5;
+const MINIMAP_BORDER: i32 = 1;
+const MINIMAP_SHOW: Duration = Duration::from_millis(1500);
 
 mod draw;
 mod layout;
@@ -86,6 +93,8 @@ pub struct Map {
     searching: bool,
     /// Текст запроса поиска планеты.
     search_query: String,
+    /// До какого момента показывать миникарту после движения мыши.
+    minimap_until: Option<Instant>,
 }
 
 impl Map {
@@ -110,6 +119,7 @@ impl Map {
             pointer: None,
             searching: false,
             search_query: String::new(),
+            minimap_until: None,
         }
     }
 
@@ -382,8 +392,16 @@ impl Map {
 
     /// Запомнить позицию указателя мыши (в координатах окна). Сама по себе
     /// мышь курсор карты не двигает — это делает только ЛКМ (см. [`Self::click`]).
+    ///
+    /// Движение мыши над картой временно показывает миникарту; над областью
+    /// миникарты (включая отступ от рамки) — скрывает её.
     pub fn pointer_moved(&mut self, win_x: f64, win_y: f64) {
         self.pointer = Some((win_x, win_y));
+        if self.pointer_in_minimap_territory() {
+            self.minimap_until = None;
+        } else {
+            self.minimap_until = Some(Instant::now() + MINIMAP_SHOW);
+        }
     }
 
     /// Сместить карту в режиме зума на `dx`,`dy` пикселей окна.
@@ -580,6 +598,63 @@ impl Map {
         let (cx, cr) = clamp_center(&v, scale, self.cam_x, self.cam_row);
         self.cam_x = cx;
         self.cam_row = cr;
+    }
+
+    fn minimap_rects(&self, w: u32, h: u32) -> Option<(i32, i32, i32, i32, i32, i32, i32, i32)> {
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let l = self.layout(w, h);
+        let inner_x = l.margin + l.frame;
+        let inner_y = l.top; // ниже разделителя заголовка
+        let inner_right = (w as i32 - l.margin - l.frame).max(inner_x);
+        // Территория включает отступ от рамки.
+        let border_x1 = inner_right - MINIMAP_GAP;
+        let border_x0 = border_x1 - (MINIMAP_W + 2 * MINIMAP_BORDER);
+        let border_y0 = inner_y + MINIMAP_GAP;
+        let border_y1 = border_y0 + MINIMAP_H + 2 * MINIMAP_BORDER;
+        // Территория = от внешнего края миникарты до правого/верхнего края рамки.
+        let terr_x0 = border_x0;
+        let terr_y0 = inner_y;
+        let terr_x1 = inner_right;
+        let terr_y1 = border_y1;
+        Some((terr_x0, terr_y0, terr_x1, terr_y1, border_x0, border_y0, border_x1, border_y1))
+    }
+
+    fn pointer_in_minimap_territory(&self) -> bool {
+        let Some((x0, y0, x1, y1, _, _, _, _)) = self.minimap_rects(self.win_w, self.win_h) else {
+            return false;
+        };
+        let Some((px, py)) = self.pointer else {
+            return false;
+        };
+        let (px, py) = (px.round() as i32, py.round() as i32);
+        px >= x0 && px < x1 && py >= y0 && py < y1
+    }
+
+    fn cursor_in_minimap_territory(&self) -> bool {
+        let Some((x0, y0, x1, y1, _, _, _, _)) = self.minimap_rects(self.win_w, self.win_h) else {
+            return false;
+        };
+        let l = self.layout(self.win_w, self.win_h);
+        let (cx, cy) = l.star_px(self.cursor_x, self.cursor_y_raw >> 1);
+        cx >= x0 && cx < x1 && cy >= y0 && cy < y1
+    }
+
+    fn minimap_visible(&self, now: Instant) -> bool {
+        let Some(until) = self.minimap_until else {
+            return false;
+        };
+        if now >= until {
+            return false;
+        }
+        if self.pointer_in_minimap_territory() {
+            return false;
+        }
+        if self.cursor_in_minimap_territory() {
+            return false;
+        }
+        true
     }
 
     /// Сдвинуть камеру так, чтобы курсор оставался внутри видимой области.

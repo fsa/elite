@@ -161,9 +161,76 @@ impl Map {
             f.draw_text(font, tx, ty, &help, HEADER_TEXT, ts);
         }
 
+        // Миникарта всей галактики — временно показывается при движении мыши.
+        self.draw_minimap(f, &l);
+
         // Белая рамка вокруг всего экрана и разделитель под шапкой. Рисуется
         // последней, чтобы линии не перекрывались содержимым.
         draw_screen_frame(f, &l);
+    }
+
+    fn draw_minimap(&self, f: &mut Frame, l: &MapLayout) {
+        let now = std::time::Instant::now();
+        if !self.minimap_visible(now) {
+            return;
+        }
+        let Some((_, _, _, _, bx0, by0, bx1, by1)) = self.minimap_rects(f.width as u32, f.height as u32) else {
+            return;
+        };
+        let border = MINIMAP_BORDER;
+        let mx0 = bx0 + border;
+        let my0 = by0 + border;
+        let mw = MINIMAP_W;
+        let mh = MINIMAP_H;
+
+        // Контур 1px.
+        f.fill_rect(bx0, by0, (bx1 - bx0).max(0) as usize, border as usize, FRAME);
+        f.fill_rect(bx0, by1 - border, (bx1 - bx0).max(0) as usize, border as usize, FRAME);
+        f.fill_rect(bx0, by0, border as usize, (by1 - by0).max(0) as usize, FRAME);
+        f.fill_rect(bx1 - border, by0, border as usize, (by1 - by0).max(0) as usize, FRAME);
+        // Фон миникарты.
+        f.fill_rect(mx0, my0, mw as usize, mh as usize, BG);
+
+        // Планеты в координатах всей галактики (256x128 -> 256x128 пикселей).
+        for p in &self.planets {
+            let x = mx0 + p.x.clamp(0, 255);
+            let y = my0 + (p.y() - FIELD_TOP).clamp(0, 127);
+            f.plot(x, y, galaxy::color(p.state));
+        }
+
+        // Текущая система.
+        if let Some(i) = self.system_index() {
+            let p = &self.planets[i];
+            let x = mx0 + p.x.clamp(0, 255);
+            let y = my0 + (p.y() - FIELD_TOP).clamp(0, 127);
+            f.circle(x, y, 2, SYS_RING);
+        }
+
+        // Прямоугольник текущего обзора (только в режиме зума).
+        if self.mode == MapMode::Local {
+            let (vx0, vy0, vx1, vy1) = l.visible_rect();
+            let fx0 = (vx0 - l.fx0) as f32 / l.scale;
+            let fx1 = (vx1 - l.fx0) as f32 / l.scale;
+            let fy0 = (vy0 - l.fy0) as f32 / l.scale;
+            let fy1 = (vy1 - l.fy0) as f32 / l.scale;
+            let rx0 = mx0 + fx0.floor().clamp(0.0, 255.0) as i32;
+            let rx1 = mx0 + fx1.ceil().clamp(0.0, 255.0) as i32;
+            let ry0 = my0 + fy0.floor().clamp(0.0, 127.0) as i32;
+            let ry1 = my0 + fy1.ceil().clamp(0.0, 127.0) as i32;
+            let rw = (rx1 - rx0).max(1) as usize;
+            let rh = (ry1 - ry0).max(1) as usize;
+            // Рамка обзора.
+            f.hline(rx0, ry0, rw, CURSOR);
+            f.hline(rx0, ry1.clamp(my0, my0 + mh - 1), rw, CURSOR);
+            f.vline(rx0, ry0, rh, CURSOR);
+            f.vline(rx1.clamp(mx0, mx0 + mw - 1), ry0, rh, CURSOR);
+        }
+
+        // Курсор/цель на миникарте.
+        let cx = mx0 + self.cursor_x.clamp(0, 255);
+        let cy = my0 + (self.cursor_y_raw >> 1).clamp(0, 127);
+        f.hline((cx - 2).max(mx0), cy, 5.min((mx0 + mw - (cx - 2).max(mx0)).max(0) as usize), CURSOR);
+        f.vline(cx, (cy - 2).max(my0), 5.min((my0 + mh - (cy - 2).max(my0)).max(0) as usize), CURSOR);
     }
 }
 
