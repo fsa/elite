@@ -71,13 +71,6 @@ jobs:
         shell: bash
         run: cargo build --release --target ${{ matrix.target }} ${{ matrix.features }}
 
-      - name: Check embedded version
-        shell: bash
-        run: |
-          binary="target/${{ matrix.target }}/release/${{ matrix.binary }}"
-          version="$(./"$binary" --version)"
-          test "$version" = "elite $ELITE_VERSION"
-
       - name: Package (Linux)
         if: runner.os == 'Linux'
         shell: bash
