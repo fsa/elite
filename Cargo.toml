@@ -1,8 +1,9 @@
 [package]
 name = "Elite"
 default-run = "Elite"
-version = "0.4.4"
+version = "0.5.0"
 edition = "2024"
+build = "build.rs"
 
 [features]
 # Аудиобэкенд выбирается платформой: на Linux по умолчанию PipeWire, на macOS
