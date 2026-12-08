@@ -371,6 +371,29 @@ fn planet_names_visibility_depends_only_on_zoom() {
     assert!(!map.names_visible(), "ниже порога имена должны быть скрыты");
 }
 
+/// Заголовок следует за фактическим зумом, а не за пресетом `I`/`O`:
+/// колесо и `+`/`-` тоже меняют `GALACTIC CHART` на `SHORT RANGE CHART`.
+#[test]
+fn title_follows_zoom_not_preset() {
+    let mut map = opened();
+    assert_eq!(map.mode(), MapMode::Galaxy);
+    assert!(map.title().starts_with("GALACTIC CHART"));
+
+    map.zoom_by(1);
+    assert!(map.zoom() > ZOOM_MIN);
+    assert_eq!(map.mode(), MapMode::Galaxy);
+    assert!(
+        map.title().starts_with("SHORT RANGE CHART"),
+        "увеличение колесом не сменило заголовок"
+    );
+
+    for _ in 0..40 {
+        map.zoom_by(-1);
+    }
+    assert_eq!(map.zoom(), ZOOM_MIN);
+    assert!(map.title().starts_with("GALACTIC CHART"));
+}
+
 /// Открытие карты сразу в детском масштабе (`O`) не требует последующего
 /// нажатия `+`: пресет применяется в [`Map::open_mode`].
 #[test]
@@ -460,6 +483,48 @@ fn minimap_hidden_when_whole_galaxy_is_visible() {
     assert!(
         !map.minimap_visible(now),
         "после возврата к полному обзору миникарта должна скрыться"
+    );
+}
+
+/// Зазор между миникартой и рамкой окна тоже входит в её территорию:
+/// указатель или маркер там скрывает миникарту.
+#[test]
+fn minimap_hides_in_gap_between_it_and_frame() {
+    let mut map = opened();
+    map.zoom_by(4);
+    let Some((x0, y0, x1, y1, bx0, by0, bx1, by1)) = map.minimap_rects(1024, 768) else {
+        panic!("нет области миникарты");
+    };
+    assert!(x0 < bx0 && y0 < by0 && x1 > bx1 && y1 > by1);
+
+    let now = std::time::Instant::now();
+    map.cursor_x = 0;
+    map.cursor_y_raw = 0;
+    let gap_points = [
+        (bx1 + 1, by0 + 1),                  // справа, между миникартой и рамкой
+        ((bx0 + bx1) / 2, by1 + 1),          // снизу
+        (bx0 - 1, (by0 + by1) / 2),          // слева
+        ((bx0 + bx1) / 2, by0 - 1),          // сверху
+    ];
+    for (px, py) in gap_points {
+        map.pointer_moved(px as f64, py as f64);
+        map.minimap_until = Some(now + std::time::Duration::from_secs(1));
+        assert!(
+            !map.minimap_visible(now),
+            "указатель в зазоре ({px}, {py}) не скрыл миникарту"
+        );
+    }
+
+    // Маркер в нижнем зазоре тоже скрывает миникарту.
+    map.pointer = None;
+    let l = map.layout(1024, 768);
+    let (fx, frow) = l.field_at(((bx0 + bx1) / 2) as f64, (by1 + 1) as f64);
+    map.cursor_x = fx.round() as i32;
+    map.cursor_y_raw = (frow * 2.0).round() as i32;
+    map.minimap_until = Some(now + std::time::Duration::from_secs(1));
+    assert!(
+        !map.minimap_visible(now),
+        "маркер в зазоре не скрыл миникарту"
     );
 }
 

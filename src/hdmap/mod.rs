@@ -185,11 +185,16 @@ impl Map {
         self.mode
     }
 
-    /// Заголовок ячейки: родные названия двух карт Кладова.
+    /// Заголовок ячейки: `GALACTIC CHART` при полном обзоре и
+    /// `SHORT RANGE CHART` при любом увеличении.
+    ///
+    /// Заголовок следует за фактическим зумом, а не за пресетом `I`/`O`:
+    /// колесо и `+`/`-` тоже меняют масштаб и должны менять название.
     pub fn title(&self) -> String {
-        let name = match self.mode {
-            MapMode::Galaxy => "GALACTIC CHART",
-            MapMode::Local => "SHORT RANGE CHART",
+        let name = if self.zoomed() {
+            "SHORT RANGE CHART"
+        } else {
+            "GALACTIC CHART"
         };
         format!("{} {}", name, self.galaxy_number())
     }
@@ -624,11 +629,14 @@ impl Map {
         let border_x0 = border_x1 - (MINIMAP_W + 2 * MINIMAP_BORDER);
         let border_y0 = inner_y + MINIMAP_GAP;
         let border_y1 = border_y0 + MINIMAP_H + 2 * MINIMAP_BORDER;
-        // Территория = от внешнего края миникарты до правого/верхнего края рамки.
-        let terr_x0 = border_x0;
-        let terr_y0 = inner_y;
-        let terr_x1 = inner_right;
-        let terr_y1 = border_y1;
+        // Территория — миникарта вместе с отступом вокруг неё. Справа и сверху
+        // она доходит до самой рамки окна, включая разделитель заголовка:
+        // указатель или маркер в зазоре между миникартой и рамкой тоже скрывает
+        // её. Слева и снизу отступ такой же, как до рамки.
+        let terr_x0 = (border_x0 - MINIMAP_GAP).max(inner_x);
+        let terr_y0 = (border_y0 - MINIMAP_GAP).min(l.header_y + l.header_h);
+        let terr_x1 = (w as i32 - l.margin).max(inner_right);
+        let terr_y1 = (border_y1 + MINIMAP_GAP).min(l.panel_y);
         Some((terr_x0, terr_y0, terr_x1, terr_y1, border_x0, border_y0, border_x1, border_y1))
     }
 
@@ -700,12 +708,15 @@ impl Map {
         let min_cr = half_h_units;
         let max_cr = 128.0 - half_h_units;
 
+        // Оставляем маркеру один пиксель до края кадра: при округлении
+        // координат курсор на самой границе иначе попадает в отсечённый пиксель.
+        let edge = 1.0 / scale;
         let cur_x = self.cursor_x as f32;
         let cur_row = (self.cursor_y_raw >> 1) as f32;
-        let left = cam_x - half_w_units;
-        let right = cam_x + half_w_units;
-        let top = cam_row - half_h_units;
-        let bottom = cam_row + half_h_units;
+        let left = cam_x - half_w_units + edge;
+        let right = cam_x + half_w_units - edge;
+        let top = cam_row - half_h_units + edge;
+        let bottom = cam_row + half_h_units - edge;
 
         if cur_x < left {
             cam_x -= left - cur_x;
