@@ -57,6 +57,11 @@ where
         debug: false,
     };
     let mut args = args.into_iter();
+    let filename = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "Elite".to_string());
+
     while let Some(a) = args.next() {
         match a.as_str() {
             "--frames" => opts.frames = args.next().and_then(|s| s.parse().ok()).unwrap_or(600),
@@ -72,15 +77,17 @@ where
             "--fullscreen" => opts.fullscreen = true,
             "--debug" => opts.debug = true,
             "-V" | "--version" => {
-                println!("elite {VERSION}");
+                println!("Elite: Kladov Revisited v{VERSION}");
                 exit(0);
             }
             "-h" | "--help" => {
-                println!("usage: elite [OPTIONS] [FILE]");
+                println!("usage: {filename} [OPTIONS] [FILE]");
+                println!();
+                println!("Elite: Kladov Revisited v{VERSION}");
                 println!();
                 println!("Аргументы:");
                 println!("  FILE             загрузить при старте 102-байтовый файл commander-блока");
-                println!("                   (импорт в каталог FSA/Elite и сразу на станцию)");
+                println!("                   (импорт в каталог FSA/Elite и запуск игры)");
                 println!();
                 println!("Опции командной строки:");
                 println!("  -h, --help       показать эту справку");
@@ -93,19 +100,18 @@ where
                 println!("      --wav FILE   сохранить звук в WAV-файл");
                 println!("      --native     включить нативные (Rust) замены подпрограмм");
                 println!("      --fullscreen запуск в полноэкранном режиме (borderless)");
-                println!("      --debug      отладка: при старте справа полоса 256 px с кадром эмулятора 1:1");
-                println!("                   (показать или скрыть полосу: Alt+D)");
+                println!("      --debug      режим отладки");
                 exit(0);
             }
             other if other.starts_with('-') => {
-                eprintln!("elite: неизвестный аргумент '{other}'");
-                eprintln!("запустите elite --help для списка аргументов");
+                eprintln!("Elite: неизвестный аргумент '{other}'");
+                eprintln!("запустите {filename} --help для списка аргументов");
                 exit(2);
             }
             other => {
                 if opts.save.is_some() {
-                    eprintln!("elite: указано более одного файла загрузки: '{other}'");
-                    eprintln!("запустите elite --help для списка аргументов");
+                    eprintln!("Elite: указано более одного файла загрузки: '{other}'");
+                    eprintln!("запустите {filename} --help для списка аргументов");
                     exit(2);
                 }
                 opts.save = Some(other.to_string());
