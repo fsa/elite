@@ -439,6 +439,40 @@ fn minimap_hidden_when_whole_galaxy_is_visible() {
     );
 }
 
+/// Движение маркера стрелками показывает миникарту на время, а попадание
+/// курсора в её область скрывает её сразу.
+#[test]
+fn minimap_shows_on_cursor_move_and_hides_when_cursor_enters_it() {
+    let mut map = opened();
+    map.zoom_by(4);
+    assert!(map.zoom() > ZOOM_MIN);
+
+    let now = std::time::Instant::now();
+    map.move_by(1, 0);
+    assert!(
+        map.minimap_visible(now),
+        "после движения стрелками миникарта должна появиться"
+    );
+
+    // Подбираем позицию курсора, которая попадает в область миникарты.
+    let mut hidden = false;
+    for x in 0..=255 {
+        for row in 0..=127 {
+            map.cursor_x = x;
+            map.cursor_y_raw = row * 2;
+            map.move_by(0, 0);
+            if !map.minimap_visible(now) {
+                hidden = true;
+                break;
+            }
+        }
+        if hidden {
+            break;
+        }
+    }
+    assert!(hidden, "курсор в области миникарты должен скрывать её");
+}
+
 /// Перетаскивание работает при любом увеличении, в том числе в режиме `I`
 /// после зума колесом. При полном обзоре карта неподвижна.
 #[test]

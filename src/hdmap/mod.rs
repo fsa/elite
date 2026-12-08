@@ -246,11 +246,14 @@ impl Map {
     /// Сдвинуть курсор (координаты поля: `x` 0..255, `y_raw` 0..255).
     ///
     /// При увеличении обзор сдвигается так, чтобы курсор оставался видимым.
+    /// Движение маркера временно показывает миникарту; если курсор попадает в
+    /// область миникарты, она скрывается сразу.
     pub fn move_by(&mut self, dx: i32, dy_raw: i32) {
         self.cursor_x = (self.cursor_x + dx).clamp(0, 255);
         self.cursor_y_raw = (self.cursor_y_raw + dy_raw).clamp(0, 255);
         if self.zoomed() {
             self.ensure_cursor_visible();
+            self.show_minimap();
         } else {
             self.clamp_cursor_to_view();
         }
@@ -639,6 +642,16 @@ impl Map {
         let l = self.layout(self.win_w, self.win_h);
         let (cx, cy) = l.star_px(self.cursor_x, self.cursor_y_raw >> 1);
         cx >= x0 && cx < x1 && cy >= y0 && cy < y1
+    }
+
+    /// Показать миникарту на время после движения маркера. Попадание курсора
+    /// в область миникарты скрывает её сразу.
+    fn show_minimap(&mut self) {
+        if !self.zoomed() || self.cursor_in_minimap_territory() {
+            self.minimap_until = None;
+            return;
+        }
+        self.minimap_until = Some(Instant::now() + MINIMAP_SHOW);
     }
 
     fn minimap_visible(&self, now: Instant) -> bool {
