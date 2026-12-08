@@ -408,6 +408,13 @@ struct App<'a> {
     cursor_visible: bool,
     /// Момент последнего события мыши — для тайм-аута курсора.
     last_mouse_activity: Instant,
+    /// Зажатие ПКМ на карте: точка нажатия. Короткий клик открывает информацию
+    /// о системе, длительное удержание с движением — перетаскивает карту.
+    map_right_press: Option<(f64, f64)>,
+    /// Идёт ли перетаскивание карты правой кнопкой.
+    map_dragging: bool,
+    /// Последняя позиция мыши при перетаскивании карты.
+    map_drag_last: Option<(f64, f64)>,
     /// Позиция мыши в координатах экрана игры (0..255, 0..191)
     mouse_x: i32,
     mouse_y: i32,
@@ -513,6 +520,9 @@ impl<'a> App<'a> {
             cursor_y: 0.0,
             cursor_visible: true,
             last_mouse_activity: Instant::now(),
+            map_right_press: None,
+            map_dragging: false,
+            map_drag_last: None,
             mouse_x: -1,
             mouse_y: -1,
             mouse_left: false,

@@ -386,6 +386,37 @@ impl Map {
         self.pointer = Some((win_x, win_y));
     }
 
+    /// Сместить карту в режиме зума на `dx`,`dy` пикселей окна.
+    ///
+    /// Перетаскивание двигает обзор, а не курсор. Курсор при этом должен
+    /// оставаться в видимой области, поэтому панорамирование ограничивается
+    /// положением курсора.
+    pub fn pan_by_pixels(&mut self, dx: f64, dy: f64) {
+        if self.mode != MapMode::Local || self.win_w == 0 || self.win_h == 0 {
+            return;
+        }
+        let v = view(self.win_w, self.win_h);
+        let scale = (v.base * self.zoom).max(0.0001);
+        let (mut cam_x, mut cam_row) = (
+            self.cam_x - dx as f32 / scale,
+            self.cam_row - dy as f32 / scale,
+        );
+        let (cam_x0, cam_row0) = clamp_center(&v, scale, cam_x, cam_row);
+        cam_x = cam_x0;
+        cam_row = cam_row0;
+
+        // Не даём увести камеру так, чтобы курсор ушёл за край видимой области.
+        let half_w_units = (v.vw as f32 / (2.0 * scale)).min(128.0);
+        let half_h_units = (v.vh as f32 / (2.0 * scale)).min(64.0);
+        let cur_x = self.cursor_x as f32;
+        let cur_row = (self.cursor_y_raw >> 1) as f32;
+        cam_x = cam_x.clamp(cur_x - half_w_units, cur_x + half_w_units);
+        cam_row = cam_row.clamp(cur_row - half_h_units, cur_row + half_h_units);
+        let (cam_x, cam_row) = clamp_center(&v, scale, cam_x, cam_row);
+        self.cam_x = cam_x;
+        self.cam_row = cam_row;
+    }
+
     /// ЛКМ: перепрыгнуть курсором на звезду под указателем мыши. Клик вне
     /// видимой области поля (заголовок, панель, рамка) игнорируется.
     pub fn click(&mut self) {

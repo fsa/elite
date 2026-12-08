@@ -452,6 +452,9 @@ impl App<'_> {
             return;
         }
         self.hdmap.close();
+        self.map_right_press = None;
+        self.map_dragging = false;
+        self.map_drag_last = None;
         if let Some(prev) = self.hdmap_screen.take() {
             if self.machine.mem[flight::Z80_WHAT_ON_SCREEN] == flight::Z80_SCREEN_LOCAL_MAP {
                 self.machine.mem[flight::Z80_WHAT_ON_SCREEN] = prev;

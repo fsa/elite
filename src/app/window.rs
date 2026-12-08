@@ -180,9 +180,24 @@ impl ApplicationHandler for App<'_> {
                 // Позиция мыши нужна карте для ЛКМ; храним её и когда карта
                 // закрыта, чтобы первый клик после открытия уже работал.
                 self.hdmap.pointer_moved(position.x, position.y);
-                // При открытой карте движение мыши только запоминается: курсор
-                // карты двигают кнопки, а ЛКМ перепрыгивает на звезду.
+                // При открытой карте ПКМ: короткий клик открывает инфо о системе,
+                // длительное удержание с движением перетаскивает карту.
                 if self.hdmap.active {
+                    if let Some((px, py)) = self.map_right_press {
+                        let dx = position.x - px;
+                        let dy = position.y - py;
+                        if !self.map_dragging && (dx * dx + dy * dy).sqrt() >= 6.0 {
+                            self.map_dragging = true;
+                            self.map_drag_last = Some((position.x, position.y));
+                        }
+                        if self.map_dragging {
+                            if let Some((lx, ly)) = self.map_drag_last {
+                                self.hdmap.pan_by_pixels(position.x - lx, position.y - ly);
+                                self.sync_hdmap_target();
+                            }
+                            self.map_drag_last = Some((position.x, position.y));
+                        }
+                    }
                     return;
                 }
                 // При открытом экране закупки мышь наводит строку списка.
@@ -266,18 +281,28 @@ impl ApplicationHandler for App<'_> {
                     return;
                 }
                 // При открытой карте ЛКМ перепрыгивает курсором на звезду под
-                // указателем, ПКМ делает то же и открывает информацию о системе.
+                // указателем. ПКМ: короткий клик открывает информацию о системе,
+                // длительное удержание с движением перетаскивает карту.
                 if self.hdmap.active {
-                    if pressed {
-                        match button {
-                            MouseButton::Left => {
-                                self.hdmap.click();
-                                self.sync_hdmap_target();
-                                if self.hdmap.is_searching() {
-                                    self.hdmap.cancel_search();
-                                }
+                    match button {
+                        MouseButton::Left if pressed => {
+                            self.hdmap.click();
+                            self.sync_hdmap_target();
+                            if self.hdmap.is_searching() {
+                                self.hdmap.cancel_search();
                             }
-                            MouseButton::Right => {
+                        }
+                        MouseButton::Right if pressed => {
+                            self.map_right_press = Some((self.cursor_x, self.cursor_y));
+                            self.map_dragging = false;
+                            self.map_drag_last = Some((self.cursor_x, self.cursor_y));
+                        }
+                        MouseButton::Right => {
+                            let was_dragging = self.map_dragging;
+                            self.map_right_press = None;
+                            self.map_dragging = false;
+                            self.map_drag_last = None;
+                            if !was_dragging {
                                 self.hdmap.click();
                                 self.sync_hdmap_target();
                                 if self.hdmap.is_searching() {
@@ -288,8 +313,8 @@ impl ApplicationHandler for App<'_> {
                                     self.sysinfo_from_map = true;
                                 }
                             }
-                            _ => {}
                         }
+                        _ => {}
                     }
                     return;
                 }
