@@ -473,6 +473,34 @@ fn minimap_shows_on_cursor_move_and_hides_when_cursor_enters_it() {
     assert!(hidden, "курсор в области миникарты должен скрывать её");
 }
 
+/// На миникарте рисуется круг дальности прыжка вокруг текущей системы.
+#[test]
+fn minimap_draws_jump_range_circle() {
+    let mut map = opened();
+    map.zoom_by(4);
+    let now = std::time::Instant::now();
+    map.minimap_until = Some(now + std::time::Duration::from_secs(1));
+
+    let font = vec![0u8; 0x300];
+    let mut f = Frame::new(1024, 768);
+    map.draw(&mut f, &font);
+
+    let Some((_, _, _, _, bx0, by0, _, _)) = map.minimap_rects(1024, 768) else {
+        panic!("нет области миникарты");
+    };
+    let mx0 = bx0 + MINIMAP_BORDER;
+    let my0 = by0 + MINIMAP_BORDER;
+    let mut range_px = 0;
+    for y in my0..my0 + MINIMAP_H {
+        for x in mx0..mx0 + MINIMAP_W {
+            if f.pixels()[y as usize * f.width + x as usize] == RANGE {
+                range_px += 1;
+            }
+        }
+    }
+    assert!(range_px > 20, "на миникарте нет круга дальности");
+}
+
 /// Перетаскивание работает при любом увеличении, в том числе в режиме `I`
 /// после зума колесом. При полном обзоре карта неподвижна.
 #[test]

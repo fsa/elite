@@ -191,6 +191,21 @@ impl Map {
         // Фон миникарты.
         f.fill_rect(mx0, my0, mw as usize, mh as usize, BG);
 
+        // Всё содержимое миникарты обрезаем по её рамке: круг дальности может
+        // выходить за пределы поля и не должен залезать на заголовок/панель.
+        f.set_clip(mx0, my0, mw as usize, mh as usize);
+
+        // Круг дальности прыжка вокруг текущей системы — как на обычной карте.
+        let range = galaxy::jump_radius(self.fuel);
+        if range > 0 {
+            if let Some(i) = self.system_index() {
+                let p = &self.planets[i];
+                let x = mx0 + p.x.clamp(0, 255);
+                let y = my0 + (p.y() - FIELD_TOP).clamp(0, 127);
+                f.circle(x, y, range, RANGE);
+            }
+        }
+
         // Планеты в координатах всей галактики (256x128 -> 256x128 пикселей).
         for p in &self.planets {
             let x = mx0 + p.x.clamp(0, 255);
@@ -231,6 +246,8 @@ impl Map {
         let cy = my0 + (self.cursor_y_raw >> 1).clamp(0, 127);
         f.hline((cx - 2).max(mx0), cy, 5.min((mx0 + mw - (cx - 2).max(mx0)).max(0) as usize), CURSOR);
         f.vline(cx, (cy - 2).max(my0), 5.min((my0 + mh - (cy - 2).max(my0)).max(0) as usize), CURSOR);
+
+        f.clear_clip();
     }
 }
 
