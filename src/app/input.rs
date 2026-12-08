@@ -1746,6 +1746,20 @@ impl App<'_> {
                 self.save_screen = Some(storage::SaveScreen::Save(self.make_save_prompt()));
                 return;
             }
+            KeyD if !repeat && !save_choice => {
+                if let Some(entry) = list.entries.get(list.sel).cloned() {
+                    let rows = crate::ui::saves::details_rows(&entry.data);
+                    self.save_screen = Some(storage::SaveScreen::Details(
+                        storage::DetailsState {
+                            list: list.clone(),
+                            entry,
+                            rows,
+                            scroll: 0,
+                        },
+                    ));
+                    return;
+                }
+            }
             KeyE if !repeat && !save_choice => {
                 if let Some(entry) = list.entries.get(list.sel).cloned() {
                     list.status = match storage::export_entry_dialog(&entry) {
@@ -1868,6 +1882,40 @@ impl App<'_> {
             }
             Some(storage::SaveScreen::SaveChoice(mut list)) => {
                 self.handle_save_list_key(code, repeat, typed, &mut list, true);
+            }
+            Some(storage::SaveScreen::Details(mut details)) => {
+                let capacity = crate::ui::saves::details_page_size(&self.machine.hd);
+                let max_scroll = details.rows.len().saturating_sub(capacity);
+                match code {
+                    Escape | KeyD if !repeat => {
+                        self.save_screen = Some(storage::SaveScreen::Load(details.list));
+                    }
+                    ArrowUp => {
+                        details.scroll = details.scroll.saturating_sub(1);
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    ArrowDown => {
+                        details.scroll = (details.scroll + 1).min(max_scroll);
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    PageUp if !repeat => {
+                        details.scroll = details.scroll.saturating_sub(capacity);
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    PageDown if !repeat => {
+                        details.scroll = (details.scroll + capacity).min(max_scroll);
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    Home if !repeat => {
+                        details.scroll = 0;
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    End if !repeat => {
+                        details.scroll = max_scroll;
+                        self.save_screen = Some(storage::SaveScreen::Details(details));
+                    }
+                    _ => {}
+                }
             }
             None => {}
         }

@@ -8,6 +8,7 @@ pub struct State<S: Storage> {
     storage: S,
 }
 
+#[allow(dead_code)]
 impl<S: Storage> State<S> {
     pub fn new(storage: S) -> Self {
         Self { storage }

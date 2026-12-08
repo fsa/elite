@@ -10,7 +10,7 @@
 
 use crate::display::Frame;
 use crate::font::ZX_FONT;
-use crate::storage::{Entry, LoadList, PromptField, SavePrompt};
+use crate::storage::{DetailsState, Entry, LoadList, PromptField, SavePrompt};
 
 const BG: u32 = 0xFF00_0000;
 const FRAME: u32 = crate::cockpit::FRAME_COLOR;
@@ -379,9 +379,289 @@ pub(crate) fn draw_load_list(frame: &mut Frame, list: &LoadList) {
         frame,
         list,
         LIST_TITLE,
-        "Enter: Load  E: Export  I: Import",
+        "Enter: Load  E: Export  I: Import  D: Details",
         "Del: Delete  PgUp/PgDn  Esc: Close",
         false,
+    );
+}
+
+/// Сколько строк деталей помещается на экран (для постраничной прокрутки).
+pub(crate) fn details_page_size(frame: &Frame) -> usize {
+    details_capacity(frame, cell(frame))
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "Yes" } else { "No" }
+}
+
+/// Полный набор параметров блока командира для страницы деталей.
+///
+/// Строки собирает сама страница: `commander` остаётся только источником
+/// декодированных значений, поэтому его можно наполнять данными из файла,
+/// каталога или другого хранилища без знания об интерфейсе.
+pub(crate) fn details_rows(data: &[u8]) -> Vec<(String, String)> {
+    let Ok(storage) = crate::commander::MemoryStorage::from_bytes(data) else {
+        return vec![(
+            "Error".to_string(),
+            format!("Invalid save size: {} byte(s)", data.len()),
+        )];
+    };
+    let commander = crate::commander::State::new(storage);
+    let mut rows = Vec::new();
+
+    rows.push(("Pilot Name".to_string(), commander.pilot_name()));
+    rows.push((
+        "Legal Status".to_string(),
+        commander.legal_status().to_string(),
+    ));
+    rows.push(("Rating".to_string(), crate::rating::commander_label(data)));
+    rows.push((
+        "Rating Points".to_string(),
+        crate::rating::commander_score(data).to_string(),
+    ));
+    rows.push((
+        "Rating Bytes".to_string(),
+        hex_bytes(&commander.rating_data()),
+    ));
+    rows.push((
+        "Rank".to_string(),
+        commander.rank().unwrap_or_else(|| "None".to_string()),
+    ));
+    rows.push((
+        "Hyperjumps".to_string(),
+        commander.hyperjumps().to_string(),
+    ));
+    rows.push((
+        "Mission Pending".to_string(),
+        yes_no(commander.mission_pending()).to_string(),
+    ));
+    rows.push(("Galaxy".to_string(), commander.galaxy_number().to_string()));
+    rows.push(("Credits".to_string(), commander.credits().to_string()));
+    rows.push((
+        "Market Seed".to_string(),
+        commander.market_seed().to_string(),
+    ));
+    rows.push((
+        "Free Cargo".to_string(),
+        format!("{} t", commander.free_cargo()),
+    ));
+
+    rows.push(("Cargo".to_string(), String::new()));
+    for (commodity, quantity) in commander.cargo() {
+        rows.push((format!("  {commodity}"), quantity.to_string()));
+    }
+
+    rows.push(("Lasers".to_string(), String::new()));
+    let lasers: Vec<String> = commander.lasers().collect();
+    if lasers.is_empty() {
+        rows.push(("  None".to_string(), String::new()));
+    } else {
+        for laser in lasers {
+            rows.push((format!("  {laser}"), String::new()));
+        }
+    }
+
+    rows.push((
+        "Mission 1 State".to_string(),
+        commander.mission1_state().to_string(),
+    ));
+    rows.push(("Fuel".to_string(), format!("{} LY", commander.fuel())));
+    rows.push(("Missiles".to_string(), commander.missiles().to_string()));
+
+    rows.push(("Equipment".to_string(), String::new()));
+    for (equipment, quantity) in commander.equipment() {
+        rows.push((format!("  {equipment}"), quantity.to_string()));
+    }
+    rows.push((
+        "  E.C.M. Jammer".to_string(),
+        yes_no(commander.has_ecm_system_jammer()).to_string(),
+    ));
+    rows.push((
+        "  Cloaking Device".to_string(),
+        yes_no(commander.has_cloaking_device()).to_string(),
+    ));
+
+    rows.push((
+        "Cobra Mk IV".to_string(),
+        yes_no(commander.is_cobra_mk4()).to_string(),
+    ));
+    rows.push((
+        "Galaxy Seed".to_string(),
+        hex_bytes(&commander.galaxy_seed()),
+    ));
+    rows.push((
+        "Planet Data".to_string(),
+        hex_bytes(&commander.planet_data()),
+    ));
+    rows.push(("Planet X".to_string(), commander.planet_x().to_string()));
+    rows.push(("Planet Y".to_string(), commander.planet_y().to_string()));
+    rows.push((
+        "Planet Tech Level".to_string(),
+        commander.planet_tech_level().to_string(),
+    ));
+    rows.push((
+        "Planet Government".to_string(),
+        commander.planet_government().to_string(),
+    ));
+
+    rows.push(("Market".to_string(), String::new()));
+    for (commodity, quantity) in commander.market() {
+        rows.push((format!("  {commodity}"), quantity.to_string()));
+    }
+
+    rows.push((
+        "Mission 3 State".to_string(),
+        commander.mission3_state().to_string(),
+    ));
+    rows.push((
+        "Mission 3 Station Destroyed".to_string(),
+        yes_no(commander.mission3_station_destroyed()).to_string(),
+    ));
+    rows.push((
+        "Mission 1 Flag".to_string(),
+        yes_no(commander.mission1_flag()).to_string(),
+    ));
+    rows.push((
+        "Mission 2 Flag".to_string(),
+        yes_no(commander.mission2_flag()).to_string(),
+    ));
+    rows.push((
+        "Mission 3 Flag".to_string(),
+        yes_no(commander.mission3_flag()).to_string(),
+    ));
+    rows.push((
+        "Mission 3 Completed".to_string(),
+        yes_no(commander.mission3_completed()).to_string(),
+    ));
+    rows.push((
+        "No Trade".to_string(),
+        yes_no(commander.no_trade()).to_string(),
+    ));
+    rows.push((
+        "Sun Coordinates".to_string(),
+        hex_bytes(&commander.sun_coordinates()),
+    ));
+
+    rows
+}
+
+fn details_capacity(frame: &Frame, c: i32) -> usize {
+    let x = border(c) + c;
+    let first_row = row_y(x, c, 5);
+    let footer_y = frame.height as i32 - border(c) - 3 * c;
+    let available = (footer_y - gap(c) - first_row).max(0);
+    (available / c).max(1) as usize
+}
+
+/// Полноэкранные детали выбранного сохранения: шапка с метаданными и
+/// прокручиваемый список всех параметров, которые умеет разбирать `commander`.
+pub(crate) fn draw_save_details(frame: &mut Frame, details: &DetailsState) {
+    let c = cell(frame);
+    let scale = (c / 8).max(1) as usize;
+    let cols = columns(frame, c);
+    let x = draw_base(frame, c, "DETAILS");
+    let entry = &details.entry;
+
+    frame.draw_text(
+        ZX_FONT,
+        x,
+        row_y(x, c, 2),
+        &format!("Name: {}", truncate(&entry.name, crate::storage::NAME_LEN)),
+        WHITE,
+        scale,
+    );
+    frame.draw_text(
+        ZX_FONT,
+        x,
+        row_y(x, c, 3),
+        &format!(
+            "Comment: {}",
+            truncate(&entry.comment, crate::storage::COMMENT_LEN)
+        ),
+        FRAME,
+        scale,
+    );
+    frame.draw_text(
+        ZX_FONT,
+        x,
+        row_y(x, c, 4),
+        &format!("Saved: {}", crate::storage::format_local_short(entry.saved_at)),
+        FRAME,
+        scale,
+    );
+
+    let capacity = details_capacity(frame, c);
+    let total = details.rows.len();
+    let max_scroll = total.saturating_sub(capacity);
+    let scroll = details.scroll.min(max_scroll);
+    let label_width = details
+        .rows
+        .iter()
+        .map(|(label, _)| label.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(cols.saturating_sub(4));
+    let value_x = x + (label_width as i32 + 2) * c;
+    let value_cols = cols.saturating_sub(label_width + 2);
+    let first_row = row_y(x, c, 5);
+
+    if total == 0 {
+        frame.draw_text(ZX_FONT, x, first_row, "NO DATA", GREY, scale);
+    }
+    for i in 0..capacity {
+        let Some((label, value)) = details.rows.get(scroll + i) else {
+            break;
+        };
+        let y = row_y(first_row, c, i);
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            y,
+            &format!("{label:<label_width$}"),
+            LABEL,
+            scale,
+        );
+        frame.draw_text(
+            ZX_FONT,
+            value_x,
+            y,
+            &truncate(value, value_cols),
+            WHITE,
+            scale,
+        );
+    }
+
+    let footer_y = frame.height as i32 - border(c) - 3 * c;
+    frame.draw_text(
+        ZX_FONT,
+        x,
+        footer_y,
+        "Up/Down/PgUp/PgDn: Scroll",
+        GREY,
+        scale,
+    );
+    frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), "Esc: Back", GREY, scale);
+    let last = (scroll + capacity).min(total);
+    let position = if total == 0 {
+        "0 / 0".to_string()
+    } else {
+        format!("{}-{} of {}", scroll + 1, last, total)
+    };
+    frame.draw_text(
+        ZX_FONT,
+        x,
+        row_y(footer_y, c, 2),
+        &position,
+        LABEL,
+        scale,
     );
 }
 

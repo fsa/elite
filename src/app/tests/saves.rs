@@ -604,3 +604,48 @@ fn load_from_native_flight_returns_to_commander_page() {
 
     let _ = fs::remove_file(&path);
 }
+
+/// `D` на экране загрузки открывает read-only детали выбранного сохранения,
+/// а `Esc` возвращает к той же таблице.
+#[test]
+fn details_action_opens_and_returns_to_load_list() {
+    let catalog = std::env::temp_dir().join(format!(
+        "elite-save-details-{}.bin",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&catalog);
+    storage::set_test_catalog(Some(catalog.clone()));
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    storage::save_to_catalog(
+        &mut app.machine,
+        "AAAA",
+        "DETAILS",
+        save_layout_kladov(),
+    )
+    .unwrap();
+
+    app.open_load_list();
+    app.key_event(KeyCode::KeyD, true, false);
+    match &app.save_screen {
+        Some(storage::SaveScreen::Details(details)) => {
+            assert_eq!(details.entry.name, "AAAA");
+            assert!(details
+                .rows
+                .iter()
+                .any(|(label, value)| label == "Pilot Name" && value == "AAAA"));
+            assert!(details.rows.iter().any(|(label, _)| label == "Rating"));
+            assert!(!details.rows.is_empty());
+        }
+        _ => panic!("D должен открыть детали сохранения"),
+    }
+
+    app.key_event(KeyCode::Escape, true, false);
+    assert!(matches!(
+        app.save_screen,
+        Some(storage::SaveScreen::Load(_))
+    ));
+
+    storage::set_test_catalog(None);
+    let _ = fs::remove_file(&catalog);
+}

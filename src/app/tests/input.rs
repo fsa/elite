@@ -637,7 +637,7 @@ fn map_keeps_foreign_and_control_keys_out_of_emulator_in_flight() {
     }
 
     // Управление картой работает, но тоже не протекает в эмулятор.
-    for code in [KeyCode::KeyD, KeyCode::KeyB, KeyCode::Enter] {
+    for code in [KeyCode::KeyD, KeyCode::KeyB] {
         app.key_event(code, true, false);
         assert!(app.hdmap.active, "{code:?} закрыл карту");
         app.apply_input();
@@ -654,6 +654,20 @@ fn map_keeps_foreign_and_control_keys_out_of_emulator_in_flight() {
     app.apply_input();
     assert_eq!(app.machine.kempston, 0, "стрелка ушла в джойстик Z80");
     app.key_event(KeyCode::ArrowRight, false, false);
+
+    // Enter на карте открывает инвентарь, а не выбирает планету. Нажатие
+    // тоже не должно уходить в Z80.
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(!app.hdmap.active, "Enter не закрыл карту");
+    assert!(app.inventory.is_active(), "Enter не открыл инвентарь");
+    app.apply_input();
+    let (row, bit) = matrix_pos(KeyCode::Enter).expect("Enter в матрице");
+    assert_ne!(
+        app.machine.keyboard[row] & (1 << bit),
+        0,
+        "Enter ушёл в эмулятор с карты"
+    );
+    app.key_event(KeyCode::Enter, false, false);
 }
 
 /// На станции в режиме эмулятора стрелки двигают курсор родной карты.

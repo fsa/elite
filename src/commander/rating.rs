@@ -11,6 +11,7 @@ pub enum Rating {
     Elite,
 }
 
+#[allow(dead_code)]
 impl Rating {
     pub fn from_points(points: u32) -> Self {
         match points {

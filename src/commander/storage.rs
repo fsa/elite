@@ -13,10 +13,15 @@ pub struct MemoryStorage {
 }
 
 impl MemoryStorage {
+    #[allow(dead_code)]
     pub fn load(path: impl AsRef<Path>) -> io::Result<Self> {
-        let bytes = fs::read(path)?;
+        Self::from_bytes(&fs::read(path)?)
+    }
 
-        let data: [u8; SAVE_SIZE] = bytes.try_into().map_err(|bytes: Vec<u8>| {
+    /// Хранилище над готовым блоком командира, например `Entry::data` из
+    /// каталога сохранений. Это тот же путь, что и у файла: ровно 102 байта.
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        let data: [u8; SAVE_SIZE] = bytes.try_into().map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!(

@@ -15,7 +15,9 @@ use crate::galaxy;
 use crate::state::Screen;
 use crate::storage;
 use crate::ui::menu::draw_pause_menu;
-use crate::ui::saves::{draw_load_list, draw_save_choice, draw_save_prompt};
+use crate::ui::saves::{
+    draw_load_list, draw_save_choice, draw_save_details, draw_save_prompt,
+};
 use crate::ui::present::{blit_zx_frame, draw_debug_panel};
 use crate::{native, world};
 
@@ -844,6 +846,9 @@ impl App<'_> {
                 storage::SaveScreen::Load(list) => draw_load_list(&mut self.machine.hd, &list),
                 storage::SaveScreen::SaveChoice(list) => {
                     draw_save_choice(&mut self.machine.hd, &list)
+                }
+                storage::SaveScreen::Details(details) => {
+                    draw_save_details(&mut self.machine.hd, &details)
                 }
             }
         }

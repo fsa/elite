@@ -85,6 +85,21 @@ pub enum SaveScreen {
     /// Выбор: создать новое сохранение (`sel == 0`) или перезаписать
     /// существующее (`sel - 1` — индекс в `entries`).
     SaveChoice(LoadList),
+    /// Детали выбранного сохранения поверх таблицы загрузки.
+    Details(DetailsState),
+}
+
+/// Все известные параметры одного сохранения и позиция прокрутки.
+///
+/// `list` хранится целиком, чтобы по `Esc` вернуться к той же таблице с тем
+/// же выбранным слотом. Строки собираются один раз при открытии страницей
+/// показа; модуль каталога не зависит от `commander`.
+#[derive(Clone, Debug)]
+pub struct DetailsState {
+    pub list: LoadList,
+    pub entry: Entry,
+    pub rows: Vec<(String, String)>,
+    pub scroll: usize,
 }
 
 /// Имя файла для экспорта/headless: `elite-ГГГГ-ММ-ДД_ЧЧ-ММ-СС.zxelite`.
