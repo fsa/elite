@@ -63,15 +63,10 @@ impl Map {
             }
         }
 
-        // Названия планет (как на детальной карте по O) — только при крупном зуме,
-        // когда планет в кадре немного, иначе надписи сливаются.
-        let mut visible_count: usize = 0;
-        for p in &self.planets {
-            if place(p.x, p.y() - FIELD_TOP).is_some() {
-                visible_count += 1;
-            }
-        }
-        if visible_count < 40 {
+        // Названия планет (как на детальной карте по O) — только начиная с
+        // фиксированного зума, иначе надписи сливаются. Порог не зависит от
+        // числа планет в кадре, поэтому подписи не мигают при движении.
+        if self.names_visible() {
             for p in &self.planets {
                 if let Some((sx, sy)) = place(p.x, p.y() - FIELD_TOP) {
                     let name = self.name_of(p.index);

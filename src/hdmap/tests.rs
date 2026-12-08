@@ -347,6 +347,30 @@ fn modes_switch_zoom_preset_and_title() {
     assert_eq!(map.cursor(), (21, 175));
 }
 
+/// Видимость имён планет зависит только от зума: при движении маркера они
+/// не должны появляться и исчезать на одном и том же масштабе.
+#[test]
+fn planet_names_visibility_depends_only_on_zoom() {
+    let mut map = opened();
+    assert!(!map.names_visible(), "на полном обзоре имена скрыты");
+
+    map.zoom_by(5);
+    assert!(map.zoom() >= NAMES_MIN_ZOOM);
+    assert!(map.names_visible());
+
+    for _ in 0..50 {
+        map.move_by(3, 3);
+    }
+    assert!(
+        map.names_visible(),
+        "имена исчезли при движении маркера на том же зуме"
+    );
+
+    map.zoom_by(-2);
+    assert!(map.zoom() < NAMES_MIN_ZOOM);
+    assert!(!map.names_visible(), "ниже порога имена должны быть скрыты");
+}
+
 /// Открытие карты сразу в детском масштабе (`O`) не требует последующего
 /// нажатия `+`: пресет применяется в [`Map::open_mode`].
 #[test]

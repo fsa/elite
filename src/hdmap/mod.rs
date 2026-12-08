@@ -280,6 +280,14 @@ impl Map {
         self.zoom > ZOOM_MIN
     }
 
+    /// Показывать ли имена планет при текущем зуме.
+    ///
+    /// Решение зависит только от зума, поэтому не меняется при перемещении
+    /// курсора и камеры.
+    fn names_visible(&self) -> bool {
+        self.zoom >= NAMES_MIN_ZOOM
+    }
+
     /// Радиус круга дальности прыжка (в пикселях) для текущего топлива.
     pub fn range_px(&self, scale: f32) -> i32 {
         (galaxy::jump_radius(self.fuel) as f32 * scale).round() as i32
