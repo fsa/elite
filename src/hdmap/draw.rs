@@ -206,8 +206,8 @@ impl Map {
             f.circle(x, y, 2, SYS_RING);
         }
 
-        // Прямоугольник текущего обзора (только в режиме зума).
-        if self.mode == MapMode::Local {
+        // Прямоугольник текущего обзора (только при увеличенном масштабе).
+        if self.zoomed() {
             let (vx0, vy0, vx1, vy1) = l.visible_rect();
             let fx0 = (vx0 - l.fx0) as f32 / l.scale;
             let fx1 = (vx1 - l.fx0) as f32 / l.scale;

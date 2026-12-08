@@ -403,6 +403,116 @@ fn visible_count(map: &Map, l: &MapLayout) -> usize {
         .count()
 }
 
+/// Миникарта показывается только при увеличении; при виде на всю галактику
+/// она скрыта, даже если таймер показа активен.
+#[test]
+fn minimap_hidden_when_whole_galaxy_is_visible() {
+    let mut map = opened();
+    let now = std::time::Instant::now();
+    map.minimap_until = Some(now + std::time::Duration::from_secs(1));
+    // Курсор и указатель вне территории миникарты.
+    map.cursor_x = 0;
+    map.cursor_y_raw = 0;
+    map.pointer = None;
+
+    assert_eq!(map.zoom(), ZOOM_MIN);
+    assert!(
+        !map.minimap_visible(now),
+        "при полном обзоре миникарта не должна показываться"
+    );
+
+    map.zoom_by(1);
+    assert!(map.zoom() > ZOOM_MIN);
+    assert!(
+        map.minimap_visible(now),
+        "при увеличении миникарта должна показываться"
+    );
+
+    // Возврат к полному обзору снова скрывает миникарту.
+    for _ in 0..40 {
+        map.zoom_by(-1);
+    }
+    assert_eq!(map.zoom(), ZOOM_MIN);
+    assert!(
+        !map.minimap_visible(now),
+        "после возврата к полному обзору миникарта должна скрыться"
+    );
+}
+
+/// Перетаскивание работает при любом увеличении, в том числе в режиме `I`
+/// после зума колесом. При полном обзоре карта неподвижна.
+#[test]
+fn panning_works_when_zoomed_and_is_disabled_at_full_view() {
+    let mut map = opened();
+    map.zoom_by(4);
+    assert!(map.zoom() > ZOOM_MIN);
+    let before = map.layout(1024, 768);
+    map.pan_by_pixels(-200.0, 0.0);
+    let after = map.layout(1024, 768);
+    assert_ne!(
+        (before.fx0, before.fy0),
+        (after.fx0, after.fy0),
+        "увеличенная карта не перетаскивается"
+    );
+
+    for _ in 0..100 {
+        map.zoom_by(-1);
+    }
+    assert_eq!(map.zoom(), ZOOM_MIN);
+    let before = map.layout(1024, 768);
+    map.pan_by_pixels(-200.0, 0.0);
+    let after = map.layout(1024, 768);
+    assert_eq!(
+        (before.fx0, before.fy0),
+        (after.fx0, after.fy0),
+        "при полном обзоре карта не должна смещаться"
+    );
+}
+
+/// При увеличении обзор следует за курсором, чтобы маркер не уходил за край
+/// кадра, даже если карта открыта в режиме `I`.
+#[test]
+fn zoomed_view_follows_cursor_in_galaxy_mode() {
+    let mut map = opened();
+    map.zoom_by(4);
+    for _ in 0..100 {
+        map.move_by(3, 3);
+    }
+    let l = map.layout(1024, 768);
+    let (sx, sy) = l.star_px(map.cursor_x, map.cursor_y_raw >> 1);
+    let (vx0, vy0, vx1, vy1) = l.visible_rect();
+    assert!(
+        sx >= vx0 && sx < vx1 && sy >= vy0 && sy < vy1,
+        "курсор вышел за видимую область"
+    );
+}
+
+/// Перетаскивание может увести обзор от маркера, но первое движение
+/// стрелками возвращает камеру к курсору.
+#[test]
+fn panning_can_hide_marker_and_arrows_bring_it_back() {
+    let mut map = opened();
+    map.zoom_by(8);
+    // Уводим камеру далеко вправо: маркер остаётся у текущей системы слева.
+    map.pan_by_pixels(-10_000.0, 0.0);
+    let l = map.layout(1024, 768);
+    let (sx, sy) = l.star_px(map.cursor_x, map.cursor_y_raw >> 1);
+    let (vx0, vy0, vx1, vy1) = l.visible_rect();
+    assert!(
+        sx < vx0 || sx >= vx1 || sy < vy0 || sy >= vy1,
+        "маркер должен был уйти за пределы кадра"
+    );
+
+    map.move_by(1, 0);
+    let l = map.layout(1024, 768);
+    let (sx, sy) = l.star_px(map.cursor_x, map.cursor_y_raw >> 1);
+    let (vx0, vy0, vx1, vy1) = l.visible_rect();
+    assert!(
+        sx >= vx0 && sx < vx1 && sy >= vy0 && sy < vy1,
+        "обзор не вернулся к курсору после движения стрелкой"
+    );
+}
+
 /// Крайние планеты прижимаются внутрь кадра (их кружок не выходит за
 /// рамку), а планеты с центром вне области показа не рисуются.
 #[test]
