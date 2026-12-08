@@ -180,8 +180,8 @@ fn frame_matches_cockpit_geometry() {
 /// На разных соотношениях сторон (16:9, 16:10, 4:3) поле не налезает
 /// на заголовок: его верх всегда ниже конца строки заголовка.
 /// Поиск по имени: точное совпадение/префикс/вхождение ставит курсор на
-/// найденную планету. В локальном масштабе (как по `O`) цель может быть вне
-/// кадра — тогда поиск сам переключает карту на всю галактику.
+/// найденную планету. В режиме зума найденная планета должна оказаться в
+/// центре видимой области (если позволяют границы карты).
 #[test]
 fn search_moves_cursor_to_named_planet() {
     let mut map = opened();
@@ -192,7 +192,18 @@ fn search_moves_cursor_to_named_planet() {
     }
     assert_eq!(map.nearest_index(), Some(204));
     assert_eq!(map.cursor(), (22, 217));
-    assert_eq!(map.mode(), MapMode::Galaxy);
+    assert_eq!(map.mode(), MapMode::Local);
+    let l = map.layout(1024, 768);
+    let (sx, sy) = l.star_px(22, 217 >> 1);
+    let (vx0, vy0, vx1, vy1) = l.visible_rect();
+    assert!(sx >= vx0 && sx < vx1 && sy >= vy0 && sy < vy1);
+    // Планета в центре (с точностью до округления/зажима у краёв карты).
+    let cx = (vx0 + vx1) / 2;
+    let cy = (vy0 + vy1) / 2;
+    // ORESQU близко к левому краю поля, поэтому по X идеальный центр может быть
+    // недостижим; по Y центр должен совпадать.
+    assert!((sy - cy).abs() <= 2);
+    assert!(sx <= cx + 2, "планета должна быть не правее центра при зажиме у края");
     map.confirm_search();
     assert!(!map.is_searching());
 }

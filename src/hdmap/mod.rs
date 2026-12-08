@@ -16,14 +16,18 @@
 //! окно с сохранением пропорций (круги планет остаются круглыми), то есть по
 //! осям получаются разные масштабы.
 //!
-//! Карта «фиксированная»: положение поля не зависит от курсора, а зум всегда
-//! идёт вокруг текущей системы (планеты, где стоит корабль). Есть два пресета:
-//! `I` — вся галактика (зум `1.0`) и `O` — максимум, при котором в кадр
-//! помещается полный радиус прыжка на бак топлива (7.0 св. года). Колесо мыши
-//! и `+`/`-` меняют масштаб внутри выбранного режима. Планеты, чей центр
-//! выходит за видимую область, не рисуются; оставшиеся вписаны внутрь кадра,
-//! чтобы не налезать на рамку. Вокруг текущей системы рисуется круг дальности
-//! прыжка (радиус `fuel >> 2` единиц поля).
+//!
+//! Есть два пресета: `I` — вся галактика (зум `1.0`) и `O` — максимум, при
+//! котором в кадр помещается полный радиус прыжка на бак топлива (7.0 св. года).
+//! Колесо мыши и `+`/`-` меняют масштаб внутри выбранного режима.
+//!
+//! В режиме всей галактики карта центрирована на текущей системе. В режиме
+//! зума (`O`) обзор следует за курсором, чтобы курсор всегда оставался в
+//! видимой области; при переходе к планете через поиск или возврату к текущей
+//! системе выбранная планета помещается в центр (если позволяют границы карты).
+//! Планеты, чей центр выходит за видимую область, не рисуются; оставшиеся
+//! вписаны внутрь кадра, чтобы не налезать на рамку. Вокруг текущей системы
+//! рисуется круг дальности прыжка (радиус `fuel >> 2` единиц поля).
 
 use crate::display::Frame;
 use crate::galaxy::{self, FIELD_HEIGHT, FIELD_TOP, GalaxyLayout, Planet};
@@ -66,6 +70,11 @@ pub struct Map {
     zoom: f32,
     /// Режим, в котором карта была открыта (`I` или `O`).
     mode: MapMode,
+    /// Центр камеры в координатах поля (`x`, строка `y_raw >> 1`).
+    /// В режиме галактики камера привязана к текущей системе; в режиме зума
+    /// следует за курсором, чтобы он всегда оставался в видимой области.
+    cam_x: f32,
+    cam_row: f32,
     /// Размер области рисования прошлого кадра (для попадания мышью).
     win_w: u32,
     win_h: u32,
@@ -94,6 +103,8 @@ impl Map {
             fuel: 0,
             zoom: ZOOM_MIN,
             mode: MapMode::Galaxy,
+            cam_x: 0.0,
+            cam_row: 0.0,
             win_w: 0,
             win_h: 0,
             pointer: None,
@@ -137,14 +148,21 @@ impl Map {
     }
 
     /// Переключить масштаб карты, не перечитывая галактику и не сбрасывая
-    /// курсор. Курсор лишь зажимается в новую видимую область, как и при
-    /// обычном зуме колесом.
+    /// курсор.
+    ///
+    /// В режиме зума камера центрируется на курсоре (обычно это текущая
+    /// выбранная планета), чтобы он гарантированно был виден.
     pub fn set_mode(&mut self, mode: MapMode) {
         self.mode = mode;
         self.zoom = match mode {
             MapMode::Galaxy => ZOOM_MIN,
             MapMode::Local => self.max_zoom(),
         };
+        if self.mode == MapMode::Local {
+            self.center_camera_on_cursor();
+        } else {
+            self.center_camera_on_system();
+        }
         self.clamp_cursor_to_view();
     }
 
@@ -178,12 +196,19 @@ impl Map {
     }
 
     /// Раскладка поля `256x128` в окне `w` x `h` с сохранением пропорций.
-    /// Камера всегда центрирована на текущей системе (с зажимом у краёв поля).
+    ///
+    /// В режиме галактики камера центрирована на текущей системе. В режиме
+    /// зума камера следует за курсором, чтобы он оставался в видимой области;
+    /// при явном переходе к планете камера центрируется на ней.
     pub fn layout(&self, w: u32, h: u32) -> MapLayout {
         let v = view(w, h);
         let scale = v.base * self.zoom;
-        let sys_row = (self.sys_y_raw >> 1) as f32;
-        let (cam_x, cam_row) = clamp_center(&v, scale, self.sys_x as f32, sys_row);
+        let (cam_x, cam_row) = if self.mode == MapMode::Local {
+            clamp_center(&v, scale, self.cam_x, self.cam_row)
+        } else {
+            let sys_row = (self.sys_y_raw >> 1) as f32;
+            clamp_center(&v, scale, self.sys_x as f32, sys_row)
+        };
         MapLayout {
             scale,
             fx0: (v.vcx - cam_x * scale).round() as i32,
@@ -206,11 +231,16 @@ impl Map {
     }
 
     /// Сдвинуть курсор (координаты поля: `x` 0..255, `y_raw` 0..255).
-    /// Курсор остаётся в видимой области карты.
+    ///
+    /// В режиме зума обзор сдвигается так, чтобы курсор оставался видимым.
     pub fn move_by(&mut self, dx: i32, dy_raw: i32) {
         self.cursor_x = (self.cursor_x + dx).clamp(0, 255);
         self.cursor_y_raw = (self.cursor_y_raw + dy_raw).clamp(0, 255);
-        self.clamp_cursor_to_view();
+        if self.mode == MapMode::Local {
+            self.ensure_cursor_visible();
+        } else {
+            self.clamp_cursor_to_view();
+        }
     }
 
     /// Число звёзд в построенной галактике (всегда [`galaxy::COUNT`]).
@@ -265,12 +295,19 @@ impl Map {
         max_zoom(&view(self.win_w.max(1), self.win_h.max(1)))
     }
 
-    /// Изменить зум на `steps` шагов колеса. Карта всегда центрирована на
-    /// текущей системе, поэтому меняется только масштаб поля.
+    /// Изменить зум на `steps` шагов колеса.
+    ///
+    /// В режиме галактики карта по-прежнему центрирована на текущей системе.
+    /// В режиме зума камера сохраняет позицию, но при необходимости сдвигается,
+    /// чтобы курсор оставался видимым.
     pub fn zoom_by(&mut self, steps: i32) {
         let zmax = self.max_zoom();
         self.zoom = (self.zoom * ZOOM_STEP.powi(steps)).clamp(ZOOM_MIN, zmax);
-        self.clamp_cursor_to_view();
+        if self.mode == MapMode::Local {
+            self.ensure_cursor_visible();
+        } else {
+            self.clamp_cursor_to_view();
+        }
     }
 
     /// Текущее положение курсора карты `(x, y_raw)`.
@@ -365,7 +402,11 @@ impl Map {
         self.cursor_x = fx.round().clamp(0.0, 255.0) as i32;
         // Поле вертикали: строка = (y_raw >> 1), значит y_raw = 2 * строка.
         self.cursor_y_raw = (frow * 2.0).round().clamp(0.0, 255.0) as i32;
-        self.clamp_cursor_to_view();
+        if self.mode == MapMode::Local {
+            self.ensure_cursor_visible();
+        } else {
+            self.clamp_cursor_to_view();
+        }
         self.snap_to_nearest();
     }
 
@@ -380,14 +421,25 @@ impl Map {
             self.cursor_x = p.x;
             self.cursor_y_raw = p.y_raw;
         }
-        self.clamp_cursor_to_view();
+        if self.mode == MapMode::Local {
+            self.ensure_cursor_visible();
+        } else {
+            self.clamp_cursor_to_view();
+        }
     }
 
     /// Вернуть курсор на текущую планету (клавиша `B`).
+    ///
+    /// В режиме зума выбранная планета (текущая система) должна оказаться в
+    /// центре, если это допускают границы карты.
     pub fn cursor_to_current_system(&mut self) {
         self.cursor_x = self.sys_x;
         self.cursor_y_raw = self.sys_y_raw;
         self.snap_to_nearest();
+        if self.mode == MapMode::Local {
+            self.center_camera_on_cursor();
+            self.clamp_cursor_to_view();
+        }
     }
 
     /// Активен ли режим поиска планеты.
@@ -456,6 +508,9 @@ impl Map {
     }
 
     /// Переместить курсор на планету, совпадающую с текущим запросом.
+    ///
+    /// В режиме зума найденная планета должна оказаться в центре (если
+    /// позволяют границы карты), а не просто попасть в видимую область.
     fn apply_search(&mut self) {
         if let Some(i) = self.find_planet(&self.search_query) {
             let (px, py_raw) = {
@@ -464,17 +519,75 @@ impl Map {
             };
             self.cursor_x = px;
             self.cursor_y_raw = py_raw;
-            // Курсор зажимается в видимую область; в локальном масштабе цель
-            // поиска может оказаться вне кадра. Тогда переключаемся на всю
-            // галактику, чтобы курсор встал именно на найденную планету.
-            self.clamp_cursor_to_view();
-            if self.cursor_x != px || self.cursor_y_raw != py_raw {
-                self.set_mode(MapMode::Galaxy);
-                self.cursor_x = px;
-                self.cursor_y_raw = py_raw;
+            if self.mode == MapMode::Local {
+                self.center_camera_on_cursor();
+                self.clamp_cursor_to_view();
+            } else {
                 self.clamp_cursor_to_view();
             }
         }
+    }
+
+    fn center_camera_on_system(&mut self) {
+        self.cam_x = self.sys_x as f32;
+        self.cam_row = (self.sys_y_raw >> 1) as f32;
+        self.clamp_camera();
+    }
+
+    fn center_camera_on_cursor(&mut self) {
+        self.cam_x = self.cursor_x as f32;
+        self.cam_row = (self.cursor_y_raw >> 1) as f32;
+        self.clamp_camera();
+    }
+
+    fn clamp_camera(&mut self) {
+        if self.win_w == 0 || self.win_h == 0 {
+            return;
+        }
+        let v = view(self.win_w, self.win_h);
+        let scale = v.base * self.zoom;
+        let (cx, cr) = clamp_center(&v, scale, self.cam_x, self.cam_row);
+        self.cam_x = cx;
+        self.cam_row = cr;
+    }
+
+    /// Сдвинуть камеру так, чтобы курсор оставался внутри видимой области.
+    /// Используется в режиме зума при движении курсора и изменении масштаба.
+    fn ensure_cursor_visible(&mut self) {
+        if self.win_w == 0 || self.win_h == 0 {
+            return;
+        }
+        let v = view(self.win_w, self.win_h);
+        let scale = v.base * self.zoom;
+        let (mut cam_x, mut cam_row) = clamp_center(&v, scale, self.cam_x, self.cam_row);
+
+        let half_w_units = (v.vw as f32 / (2.0 * scale)).min(128.0);
+        let half_h_units = (v.vh as f32 / (2.0 * scale)).min(64.0);
+        let min_cx = half_w_units;
+        let max_cx = 256.0 - half_w_units;
+        let min_cr = half_h_units;
+        let max_cr = 128.0 - half_h_units;
+
+        let cur_x = self.cursor_x as f32;
+        let cur_row = (self.cursor_y_raw >> 1) as f32;
+        let left = cam_x - half_w_units;
+        let right = cam_x + half_w_units;
+        let top = cam_row - half_h_units;
+        let bottom = cam_row + half_h_units;
+
+        if cur_x < left {
+            cam_x -= left - cur_x;
+        } else if cur_x > right {
+            cam_x += cur_x - right;
+        }
+        if cur_row < top {
+            cam_row -= top - cur_row;
+        } else if cur_row > bottom {
+            cam_row += cur_row - bottom;
+        }
+
+        self.cam_x = cam_x.clamp(min_cx, max_cx);
+        self.cam_row = cam_row.clamp(min_cr, max_cr);
     }
 
     /// Удержать курсор в видимой части поля.

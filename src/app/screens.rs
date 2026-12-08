@@ -396,6 +396,7 @@ impl App<'_> {
     }
 
     /// Открыть нативную карту в галактическом масштабе (клавиша `F6` или `I`).
+    #[cfg(test)]
     pub(super) fn open_hdmap(&mut self) {
         self.open_hdmap_mode(hdmap::MapMode::Galaxy);
     }
