@@ -3,8 +3,9 @@
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, HandoffScreen, MarketMission, MarketMissionStep, Mission3Prompt, Mission3Session,
-    Mission3Step, MissionCompletePrompt, MissionPrompt, StationNativePending,
+    App, CobraOfferPrompt, CobraOfferSession, CobraOfferStep, HandoffScreen, MarketMission,
+    MarketMissionStep, Mission3Prompt, Mission3Session, Mission3Step, MissionCompletePrompt,
+    MissionPrompt, StationNativePending,
 };
 use crate::equip;
 use crate::flight;
@@ -74,6 +75,8 @@ impl App<'_> {
         self.mission_complete_prompt = None;
         self.mission3_session = None;
         self.mission3_prompt = None;
+        self.cobra_offer_session = None;
+        self.cobra_offer_prompt = None;
         self.machine.mission_answer = 0xFF;
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
     }
@@ -176,6 +179,14 @@ impl App<'_> {
         if !flight::z80_is_docked(&self.machine.mem) {
             self.station_native = false;
             self.station_emulator = false;
+            self.cancel_pending_station();
+            return;
+        }
+        // Пока original ждёт ответа в диалоге миссии или в предложении Cobra
+        // Mk IV, заморозка станции вызвала бы `close_all_native()` и сняла бы
+        // нативный экран до ответа. После диалога станция снова станет
+        // нативной обычным порядком.
+        if self.mission3_session.is_some() || self.cobra_offer_session.is_some() {
             self.cancel_pending_station();
             return;
         }
@@ -1079,6 +1090,96 @@ impl App<'_> {
         self.mission3_prompt = None;
     }
 
+    /// Опрос только предложения Cobra Mk IV. Диалоги миссий остаются в очереди
+    /// для своих сеансов.
+    pub(super) fn poll_z80_cobra_offer(&mut self) -> Option<mission::MissionMessage> {
+        let pc = self.machine.cpu.pc;
+        let sp = self.machine.cpu.sp;
+        let token = self.machine.last_message_token;
+        self.missions.observe_z80(pc, sp, &self.machine.mem, token);
+        let message = self.missions.cobra_offer_message()?;
+        self.missions.acknowledge(message);
+        Some(message)
+    }
+
+    /// Original показал предложение Cobra Mk IV и ждёт `Y/N`. Открываем
+    /// нативный вопрос и перехватываем чтение клавиши; покупку и запись
+    /// `byte_D08E` по-прежнему выполняет original.
+    pub(super) fn start_z80_cobra_offer_session(
+        &mut self,
+        message: mission::MissionMessage,
+    ) -> bool {
+        if message != mission::MissionMessage::CobraMk4Offer {
+            return false;
+        }
+        self.machine.mission_answer = 0xFF;
+        self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
+        // Иначе вход в нативную станцию вызовет `close_all_native()` и снимет
+        // только что открытый вопрос. Заодно убираем отложенную клавишу: пока
+        // идёт диалог, она не должна уйти в Z80.
+        self.cancel_pending_station();
+        self.pending_key = None;
+        self.cobra_offer_prompt = Some(CobraOfferPrompt { accept: true });
+        self.cobra_offer_session = Some(CobraOfferSession {
+            step: CobraOfferStep::Prompt,
+            accept: true,
+        });
+        true
+    }
+
+    /// Один кадр сеанса Cobra Mk IV. Ответ передаётся тем же хуком `0xE1FD`,
+    /// после чего перехват снимается: следующего диалога у предложения нет.
+    pub(super) fn step_cobra_offer_session(&mut self, z80_frames: u64) -> bool {
+        let Some(session) = self.cobra_offer_session else {
+            return false;
+        };
+        match session.step {
+            CobraOfferStep::Prompt => false,
+            CobraOfferStep::Answer => {
+                if z80_frames == 0 {
+                    return false;
+                }
+                self.machine.release_all_keys();
+                self.machine.mission_answer = if session.accept { 0x59 } else { 0x4E };
+                self.machine.run_frames(1);
+                self.machine.mission_answer = 0xFF;
+                if session.accept {
+                    // Original уже записал `byte_D08E = 0xFD` и списал деньги.
+                    self.machine.invalidate_game_snapshot();
+                }
+                self.end_cobra_offer_session();
+                true
+            }
+        }
+    }
+
+    /// Ответ на вопрос Cobra Mk IV: следующий кадр передаст `Y/N` original.
+    pub(super) fn answer_cobra_offer_prompt(&mut self, accept: bool) {
+        if let Some(prompt) = self.cobra_offer_prompt.as_mut() {
+            prompt.accept = accept;
+        }
+        if let Some(session) = self.cobra_offer_session.as_mut() {
+            session.accept = accept;
+            session.step = CobraOfferStep::Answer;
+        }
+    }
+
+    pub(super) fn toggle_cobra_offer_prompt(&mut self) {
+        if let Some(prompt) = self.cobra_offer_prompt.as_mut() {
+            prompt.accept = !prompt.accept;
+            if let Some(session) = self.cobra_offer_session.as_mut() {
+                session.accept = prompt.accept;
+            }
+        }
+    }
+
+    fn end_cobra_offer_session(&mut self) {
+        self.machine.remove_hook(MISSION_PROMPT_READ_PC);
+        self.machine.mission_answer = 0xFF;
+        self.cobra_offer_session = None;
+        self.cobra_offer_prompt = None;
+    }
+
     /// Выключить нативный показ экрана цен.
     pub(super) fn close_market(&mut self) {
         self.market.disable();
@@ -1099,6 +1200,8 @@ impl App<'_> {
             || self.mission_complete_prompt.is_some()
             || self.mission3_session.is_some()
             || self.mission3_prompt.is_some()
+            || self.cobra_offer_session.is_some()
+            || self.cobra_offer_prompt.is_some()
             || self.menu
             || self.machine.intro_seen
             || !flight::z80_is_docked(&self.machine.mem)

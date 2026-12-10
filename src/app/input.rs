@@ -808,6 +808,31 @@ impl App<'_> {
     /// Диалоги миссий: 3-я миссия, сообщение о сдаче и нативный Y/N-диалог.
     /// Original уже ждёт клавишу в своём цикле, поэтому ввод не уходит в Z80.
     fn handle_mission_prompts(&mut self, code: KeyCode, repeat: bool) -> bool {
+        // Предложение Cobra Mk IV: Z80 уже ждёт `Y/N` в `sub_E1F7`.
+        if self.cobra_offer_prompt.is_some() {
+            if !repeat {
+                match code {
+                    KeyCode::KeyY => self.answer_cobra_offer_prompt(true),
+                    KeyCode::KeyN => self.answer_cobra_offer_prompt(false),
+                    KeyCode::ArrowLeft
+                    | KeyCode::ArrowRight
+                    | KeyCode::ArrowUp
+                    | KeyCode::ArrowDown => self.toggle_cobra_offer_prompt(),
+                    KeyCode::Enter => {
+                        let accept = self
+                            .cobra_offer_prompt
+                            .map_or(true, |prompt| prompt.accept);
+                        self.answer_cobra_offer_prompt(accept);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((row, bit)) = matrix_pos(code) {
+                self.matrix[row][bit as usize] = false;
+            }
+            return true;
+        }
+
         // Диалоги 3-й миссии: original уже ждёт клавишу в своём цикле. Ввод
         // принадлежит нативному экрану и в Z80 не уходит.
         if self.mission3_prompt.is_some() {

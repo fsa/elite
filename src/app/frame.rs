@@ -314,6 +314,18 @@ impl App<'_> {
                 self.start_z80_mission3_session(message);
             }
         }
+        // Предложение Cobra Mk IV original печатает после миссионных проверок и
+        // тоже ждёт клавишу в `sub_E1F7`. Сеанс открываем до заморозки станции.
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_cobra_offer() {
+                self.start_z80_cobra_offer_session(message);
+            }
+        }
 
         // Станция по умолчанию принадлежит нативным экранам: как только игра
         // пристыковалась и управление не отдано эмулятору явно, замораживаем
@@ -385,6 +397,12 @@ impl App<'_> {
         } else if self.mission3_session.is_some() {
             // Диалог 3-й миссии original начал сам (обычно после стыковки).
             let ran = self.step_mission3_session(z80_frames);
+            emulator_ran = ran;
+            self.play_frame_audio(ran);
+        } else if self.cobra_offer_session.is_some() {
+            // Предложение Cobra Mk IV: пока вопрос на экране, Z80 стоит;
+            // ответ подставляется в его цикл чтения клавиши.
+            let ran = self.step_cobra_offer_session(z80_frames);
             emulator_ran = ran;
             self.play_frame_audio(ran);
         } else if self.market_mission.is_some() {
@@ -608,6 +626,16 @@ impl App<'_> {
         if self.market_mission.is_none() && self.mission3_session.is_none() {
             if let Some(message) = self.poll_z80_mission3_message() {
                 self.start_z80_mission3_session(message);
+            }
+        }
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_cobra_offer() {
+                self.start_z80_cobra_offer_session(message);
             }
         }
 
@@ -863,6 +891,11 @@ impl App<'_> {
                 prompt,
                 &self.state.mission_planet,
             );
+        }
+        // Вопрос о покупке Cobra Mk IV original печатает без цветной заливки:
+        // белый текст на чёрном экране внутри обычной рамки.
+        if let Some(prompt) = self.cobra_offer_prompt {
+            crate::ui::mission::draw_cobra_offer(&mut self.machine.hd, prompt.accept);
         }
         // Синее сообщение сдачи original показывается поверх страницы captain.
         if let Some(prompt) = self.mission_complete_prompt {

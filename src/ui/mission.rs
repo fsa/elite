@@ -71,6 +71,42 @@ pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
     });
 }
 
+/// Вопрос Cobra Mk IV из `sub_5FA1`: original печатает его обычным белым
+/// текстом на чёрном экране, без цветной заливки framed-сообщений.
+const COBRA_OFFER: &str = "DO YOU WANT TO BUY COBRA MK4 ?";
+
+/// Нарисовать предложение покупки Cobra Mk IV.
+pub(crate) fn draw_cobra_offer(frame: &mut Frame, accept: bool) {
+    draw_screen(frame, BG, "Cobra Mk IV", |frame, area| {
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            area.top + area.step * 2,
+            COBRA_OFFER,
+            WHITE,
+            area.scale,
+        );
+        let y = area.top + area.step * 5;
+        draw_answer(frame, area.x, y, "Y - Buy", accept, area.step);
+        draw_answer(
+            frame,
+            area.x,
+            y + area.step * 2,
+            "N - Refuse",
+            !accept,
+            area.step,
+        );
+        frame.draw_text(
+            ZX_FONT,
+            area.x,
+            area.hint,
+            "Y/N Or Arrows, Enter",
+            GREY,
+            area.scale,
+        );
+    });
+}
+
 /// Нарисовать синее сообщение original после доставки пассажиров.
 ///
 /// `thanks` включает вторую строку: original печатает её позже, с паузой и

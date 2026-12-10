@@ -40,6 +40,16 @@ const OFFER_CALLER_ALT: u16 = 0xE780;
 const THANKS_CALLER: u16 = 0xD11A;
 /// Возврат из `sub_E1F7`, вызванного из `loc_D123` (вопрос 3-й миссии).
 const MISSION3_OFFER_CALLER: u16 = 0xD12F;
+/// Возврат из `sub_E1F7`, вызванного из `sub_5FA1` (предложение Cobra Mk IV).
+/// Сообщение печатается через `PrintMessage2`/`PrintSymbol_SP`, поэтому
+/// `last_message_token` здесь не выставляется и различать вызов по нему нельзя.
+const COBRA_OFFER_CALLER: u16 = 0x5FC6;
+/// Условия `sub_5FA1`: старший байт денег ненулевой, локальная характеристика
+/// планеты равна `0x0C`, Cobra Mk IV ещё не куплена.
+const Z80_PILOT_CASH_HI: usize = 0xD067;
+const Z80_COBRA_OFFER_ZONE: usize = 0x6095;
+const COBRA_OFFER_ZONE: u8 = 0x0C;
+const Z80_COBRA_MK4: usize = 0xD08E;
 /// Номера сообщений `sub_D162`: вопрос, брифинг и финал 3-й миссии. Последний
 /// делит атрибут и адрес возврата с благодарностью первой (`0x0F`).
 const MSG_MISSION3_OFFER: u8 = 0x58;
@@ -49,6 +59,13 @@ const MSG_MISSION3_DONE: u8 = 0x0A;
 /// `Cmd_3_SellProducrs` к этому моменту уже сняла бит 5, поэтому сообщение
 /// нельзя распознавать по флагу трюма.
 const MSG_MISSION1_THANKS: u8 = 0x0F;
+
+/// Выполнены ли проверки `sub_5FA1` перед печатью предложения Cobra Mk IV.
+fn cobra_offer_ready(mem: &[u8]) -> bool {
+    mem.get(Z80_PILOT_CASH_HI).copied().unwrap_or(0) != 0
+        && mem.get(Z80_COBRA_OFFER_ZONE).copied() == Some(COBRA_OFFER_ZONE)
+        && mem.get(Z80_COBRA_MK4).copied() == Some(0)
+}
 
 /// Сообщение миссии, которое должен показать нативный слой.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +80,8 @@ pub enum MissionMessage {
     Mission3Briefing,
     /// Станция таргонов уничтожена: синее окно завершения 3-й миссии.
     Mission3Complete,
+    /// Original предлагает купить Cobra Mk IV после посадки на станцию.
+    CobraMk4Offer,
 }
 
 /// Наблюдатель состояния миссий. Хранит снимок полей и события, уже показанные
@@ -84,6 +103,10 @@ pub struct Missions {
     mission3_offer_announced: bool,
     mission3_brief_announced: bool,
     mission3_complete_announced: bool,
+    /// Предложение Cobra Mk IV original повторяет в цикле ожидания. Защёлка
+    /// снимается, когда Z80 уходит из цикла: отказ не меняет флаги, поэтому
+    /// при следующей посадке предложение должно появиться снова.
+    cobra_offer_announced: bool,
 }
 
 impl Missions {
@@ -105,6 +128,9 @@ impl Missions {
         }
         if self.info.ext_weapon & EXT_MISSION3_DONE == 0 {
             self.mission3_complete_announced = false;
+        }
+        if !cobra_offer_ready(mem) {
+            self.cobra_offer_announced = false;
         }
     }
 
@@ -154,9 +180,13 @@ impl Missions {
     /// одного недостаточно: различаем вызов по адресу возврата на стеке Z80 и
     /// по атрибуту заливки сообщения.
     pub fn observe_z80(&mut self, pc: u16, sp: u16, mem: &[u8], message_token: u8) {
-        if !(WAIT_PC_START..=WAIT_PC_END).contains(&pc)
-            || mem.get(PRESS_KEY_SYMBOL).copied() != Some(NO_KEY)
-        {
+        if !(WAIT_PC_START..=WAIT_PC_END).contains(&pc) {
+            // Отказ от Cobra Mk IV не меняет ни одного флага original, поэтому
+            // защёлку снимаем по выходу Z80 из цикла ожидания.
+            self.cobra_offer_announced = false;
+            return;
+        }
+        if mem.get(PRESS_KEY_SYMBOL).copied() != Some(NO_KEY) {
             return;
         }
         let Some(bytes) = mem.get(sp as usize..sp as usize + 2) else {
@@ -166,6 +196,12 @@ impl Missions {
         self.update(mem);
         let attr = mem.get(Z80_MESSAGE_ATTR).copied().unwrap_or(0);
         match caller {
+            COBRA_OFFER_CALLER
+                if cobra_offer_ready(mem) && !self.cobra_offer_announced =>
+            {
+                self.cobra_offer_announced = true;
+                self.pending = Some(MissionMessage::CobraMk4Offer);
+            }
             OFFER_CALLER | OFFER_CALLER_ALT
                 if self.offer_available && !self.offer_announced =>
             {
@@ -236,6 +272,14 @@ impl Missions {
         }
     }
 
+    /// Предложение Cobra Mk IV, если original ждёт ответа именно в нём.
+    pub fn cobra_offer_message(&self) -> Option<MissionMessage> {
+        match self.pending {
+            Some(m @ MissionMessage::CobraMk4Offer) => Some(m),
+            _ => None,
+        }
+    }
+
     /// Сообщение уже показано и обработано нативным экраном.
     pub fn acknowledge(&mut self, message: MissionMessage) {
         match message {
@@ -244,6 +288,7 @@ impl Missions {
             MissionMessage::Mission3Offer => self.mission3_offer_announced = true,
             MissionMessage::Mission3Briefing => self.mission3_brief_announced = true,
             MissionMessage::Mission3Complete => self.mission3_complete_announced = true,
+            MissionMessage::CobraMk4Offer => self.cobra_offer_announced = true,
         }
         if self.pending == Some(message) {
             self.pending = None;
@@ -463,5 +508,59 @@ mod tests {
         assert!(m.nova_active(), "защёлка не удержала красный цвет");
         m.release_nova();
         assert!(!m.nova_active());
+    }
+
+    fn cobra_offer_mem() -> Vec<u8> {
+        let mut memory = mem();
+        memory[Z80_PILOT_CASH_HI] = 1;
+        memory[Z80_COBRA_OFFER_ZONE] = COBRA_OFFER_ZONE;
+        memory[Z80_COBRA_MK4] = 0;
+        memory[0x4116] = 0xC6;
+        memory[0x4117] = 0x5F;
+        memory
+    }
+
+    #[test]
+    fn z80_recognizes_cobra_offer_by_caller() {
+        let mut m = Missions::default();
+        let memory = cobra_offer_mem();
+        // У предложения нет сообщения `sub_D162`: токен остаётся нулевым.
+        m.observe_z80(0xE1FD, 0x4116, &memory, 0);
+        assert_eq!(m.take_message(), Some(MissionMessage::CobraMk4Offer));
+    }
+
+    #[test]
+    fn cobra_offer_requires_original_conditions() {
+        for (cash, zone, marker) in [(0, COBRA_OFFER_ZONE, 0), (1, 0, 0), (1, COBRA_OFFER_ZONE, 1)] {
+            let mut m = Missions::default();
+            let mut memory = cobra_offer_mem();
+            memory[Z80_PILOT_CASH_HI] = cash;
+            memory[Z80_COBRA_OFFER_ZONE] = zone;
+            memory[Z80_COBRA_MK4] = marker;
+            m.observe_z80(0xE1FD, 0x4116, &memory, 0);
+            assert_eq!(m.take_message(), None, "лишнее предложение Cobra Mk IV");
+        }
+    }
+
+    #[test]
+    fn cobra_offer_repeats_after_leaving_the_wait_loop() {
+        let mut m = Missions::default();
+        let memory = cobra_offer_mem();
+        m.observe_z80(0xE1FD, 0x4116, &memory, 0);
+        let message = m.take_message().expect("нет предложения Cobra Mk IV");
+        m.acknowledge(message);
+        m.observe_z80(0xE1FD, 0x4116, &memory, 0);
+        assert_eq!(
+            m.take_message(),
+            None,
+            "пока Z80 ждёт клавишу, предложение не должно повторяться"
+        );
+        m.observe_z80(0x0000, 0x4116, &memory, 0);
+        m.observe_z80(0xE1FD, 0x4116, &memory, 0);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::CobraMk4Offer),
+            "после отказа при следующей посадке предложение должно повториться"
+        );
     }
 }
