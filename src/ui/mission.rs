@@ -107,6 +107,26 @@ pub(crate) fn draw_cobra_offer(frame: &mut Frame, accept: bool) {
     });
 }
 
+/// Нарисовать нативный экран `Game Over` с текстом захвата.
+///
+/// Original печатает framed-сообщение `0x0B` («Ship Boarded By …»), вариант
+/// пиратов (`0x0D`) или таргонов (`0xD4`) и затем `0x5A` («They Show No
+/// Mercy»). Номер галактики original выводит через код `0x01`; имя планеты в
+/// этот момент уже очищено прыжком, поэтому в тексте его нет.
+pub(crate) fn draw_capture(frame: &mut Frame, thargoid: bool, galaxy: u8) {
+    let text = capture_text(thargoid, galaxy);
+    draw_screen(frame, BG, "Game Over", |frame, area| {
+        draw_wrapped(frame, area, &text, 2);
+        frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
+    });
+}
+
+/// Текст захвата как в original: номер галактики и вариант «Pirates»/«Thargons».
+fn capture_text(thargoid: bool, galaxy: u8) -> String {
+    let ship = if thargoid { "THARGONS" } else { "PIRATES" };
+    format!("SHIP BOARDED BY {galaxy} {ship}!\n\nTHEY SHOW NO MERCY")
+}
+
 /// Нарисовать синее сообщение original после доставки пассажиров.
 ///
 /// `thanks` включает вторую строку: original печатает её позже, с паузой и
@@ -401,6 +421,28 @@ mod tests {
         assert!(
             frame.pixels().iter().any(|&px| px == WHITE),
             "текст благодарности должен быть белым"
+        );
+    }
+
+    #[test]
+    fn capture_text_matches_original_variant_and_galaxy() {
+        assert_eq!(
+            capture_text(false, 1),
+            "SHIP BOARDED BY 1 PIRATES!\n\nTHEY SHOW NO MERCY"
+        );
+        assert_eq!(
+            capture_text(true, 8),
+            "SHIP BOARDED BY 8 THARGONS!\n\nTHEY SHOW NO MERCY"
+        );
+    }
+
+    #[test]
+    fn capture_screen_is_game_over_with_white_text() {
+        let mut frame = Frame::new(256, 192);
+        draw_capture(&mut frame, false, 3);
+        assert!(
+            frame.pixels().iter().any(|&px| px == WHITE),
+            "текст экрана Game Over не нарисован"
         );
     }
 

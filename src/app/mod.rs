@@ -198,6 +198,34 @@ pub(crate) struct CobraOfferPrompt {
     pub(crate) accept: bool,
 }
 
+/// Фаза сеанса захвата корабля. Original уже напечатал сообщение и ждёт
+/// клавишу в `loc_D114`; нативный слой показывает экран `Game Over`, а после
+/// подтверждения отдаёт клавишу original, чтобы тот ушёл в интро/демо.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaptureStep {
+    /// Экран `Game Over` на месте, Z80 стоит в цикле ожидания.
+    Message,
+    /// Игрок подтвердил: отдать Enter и дождаться выхода original в интро.
+    Dismiss,
+}
+
+#[derive(Clone, Copy)]
+struct CaptureSession {
+    step: CaptureStep,
+    /// Enter уже отдан в цикл ожидания `sub_E1F7`.
+    answer_sent: bool,
+    /// Защита от застревания, если original не дошёл до интро.
+    wait_frames: u16,
+}
+
+/// Нативный экран `Game Over` с текстом захвата.
+#[derive(Clone, Copy)]
+pub(crate) struct CapturePrompt {
+    pub(crate) thargoid: bool,
+    /// Номер галактики так, как его печатает original (с единицы).
+    pub(crate) galaxy: u8,
+}
+
 /// Частота кадров ZX Spectrum: 50 кадров в секунду (кадр каждые 20 мс).
 const Z80_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
 /// Целевая частота отображения. Держим 50 Гц, чтобы 1 кадр рендера = 1 кадр
@@ -331,6 +359,10 @@ struct App<'a> {
     cobra_offer_session: Option<CobraOfferSession>,
     /// Нативный вопрос о покупке Cobra Mk IV.
     cobra_offer_prompt: Option<CobraOfferPrompt>,
+    /// Сеанс захвата корабля после посадки: нативный `Game Over`.
+    capture_session: Option<CaptureSession>,
+    /// Нативный экран `Game Over` с текстом захвата.
+    capture_prompt: Option<CapturePrompt>,
     /// Экран полёта (F1) — нативный рендер по данным Z80. Пока он активен,
     /// окно занимает вид из кабины и нативная приборная панель; эмулятор
     /// продолжает работать и задаёт мир, поэтому ввод идёт в игру.
@@ -508,6 +540,8 @@ impl<'a> App<'a> {
             mission3_prompt: None,
             cobra_offer_session: None,
             cobra_offer_prompt: None,
+            capture_session: None,
+            capture_prompt: None,
             flight: flight::Flight::with_debug(opts.debug),
             was_at_station,
             splash: splash::Splash::with_debug(opts.debug),

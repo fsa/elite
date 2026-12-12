@@ -808,6 +808,19 @@ impl App<'_> {
     /// Диалоги миссий: 3-я миссия, сообщение о сдаче и нативный Y/N-диалог.
     /// Original уже ждёт клавишу в своём цикле, поэтому ввод не уходит в Z80.
     fn handle_mission_prompts(&mut self, code: KeyCode, repeat: bool) -> bool {
+        // Захват корабля: original уже напечатал сообщение и ждёт клавишу.
+        // Enter/пробел закрывают нативный `Game Over` и отдают клавишу original,
+        // который затем уходит в интро/демо.
+        if self.capture_prompt.is_some() {
+            if !repeat && matches!(code, KeyCode::Enter | KeyCode::Space) {
+                self.dismiss_capture();
+            }
+            if let Some((row, bit)) = matrix_pos(code) {
+                self.matrix[row][bit as usize] = false;
+            }
+            return true;
+        }
+
         // Предложение Cobra Mk IV: Z80 уже ждёт `Y/N` в `sub_E1F7`.
         if self.cobra_offer_prompt.is_some() {
             if !repeat {

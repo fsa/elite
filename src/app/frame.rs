@@ -326,6 +326,20 @@ impl App<'_> {
                 self.start_z80_cobra_offer_session(message);
             }
         }
+        // Захват корабля пиратами/таргонами original печатает в том же цикле
+        // ожидания и ждёт клавишу. Нативный `Game Over` должен появиться до
+        // заморозки станции, иначе `close_all_native()` снимет его.
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+            && self.capture_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_capture() {
+                self.start_z80_capture_session(message);
+            }
+        }
 
         // Станция по умолчанию принадлежит нативным экранам: как только игра
         // пристыковалась и управление не отдано эмулятору явно, замораживаем
@@ -394,6 +408,12 @@ impl App<'_> {
             self.machine.release_joystick();
             self.pending_key = None;
             self.play_frame_audio(false);
+        } else if self.capture_session.is_some() {
+            // Захват корабля: пока `Game Over` на экране, Z80 стоит; после
+            // подтверждения original получает Enter и уходит в интро.
+            let ran = self.step_capture_session(z80_frames);
+            emulator_ran = ran;
+            self.play_frame_audio(ran);
         } else if self.mission3_session.is_some() {
             // Диалог 3-й миссии original начал сам (обычно после стыковки).
             let ran = self.step_mission3_session(z80_frames);
@@ -636,6 +656,20 @@ impl App<'_> {
         {
             if let Some(message) = self.poll_z80_cobra_offer() {
                 self.start_z80_cobra_offer_session(message);
+            }
+        }
+        // Захват корабля пиратами/таргонами original печатает в том же цикле
+        // ожидания и ждёт клавишу. Нативный `Game Over` должен появиться до
+        // заморозки станции, иначе `close_all_native()` снимет его.
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+            && self.capture_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_capture() {
+                self.start_z80_capture_session(message);
             }
         }
 
@@ -896,6 +930,14 @@ impl App<'_> {
         // белый текст на чёрном экране внутри обычной рамки.
         if let Some(prompt) = self.cobra_offer_prompt {
             crate::ui::mission::draw_cobra_offer(&mut self.machine.hd, prompt.accept);
+        }
+        // Захват корабля: нативный `Game Over` с текстом original.
+        if let Some(prompt) = self.capture_prompt {
+            crate::ui::mission::draw_capture(
+                &mut self.machine.hd,
+                prompt.thargoid,
+                prompt.galaxy,
+            );
         }
         // Синее сообщение сдачи original показывается поверх страницы captain.
         if let Some(prompt) = self.mission_complete_prompt {

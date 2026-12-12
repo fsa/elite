@@ -24,6 +24,9 @@ const Z80_MESSAGE_ATTR: usize = 0x5820;
 const ATTR_OFFER3: u8 = 0x1F;
 const ATTR_BRIEF3: u8 = 0x17;
 const ATTR_THANKS: u8 = 0x0F;
+/// Захват корабля при посадке (`loc_D0F6`): framed-сообщение `0x0B` и
+/// красная заливка `0x17`.
+const ATTR_CAPTURE: u8 = 0x17;
 
 /// PC цикла `ld a,(PressKeyPrnSymbol)` в `sub_E1F7`.
 const WAIT_PC_START: u16 = 0xE1FD;
@@ -59,6 +62,15 @@ const MSG_MISSION3_DONE: u8 = 0x0A;
 /// `Cmd_3_SellProducrs` к этому моменту уже сняла бит 5, поэтому сообщение
 /// нельзя распознавать по флагу трюма.
 const MSG_MISSION1_THANKS: u8 = 0x0F;
+/// `loc_D0F6`: номер framed-сообщения о захвате корабля при посадке.
+/// Пишется через `sub_D162` c `D = 0x0B`, поэтому `last_message_token`
+/// отличает захват от остальных сообщений `sub_D148` с тем же адресом
+/// возврата `0xD11A`.
+const MSG_CAPTURE: u8 = 0x0B;
+/// `PilotNumGalaxy` (`0xD065`): номер текущей галактики с нуля. Сообщение
+/// захвата печатает его через управляющий код `0x01`, а `sub_D84B` выводит
+/// `PilotNumGalaxy + 1`. Нативный текст повторяет это число.
+const Z80_PILOT_NUM_GALAXY: usize = 0xD065;
 
 /// Выполнены ли проверки `sub_5FA1` перед печатью предложения Cobra Mk IV.
 fn cobra_offer_ready(mem: &[u8]) -> bool {
@@ -82,6 +94,9 @@ pub enum MissionMessage {
     Mission3Complete,
     /// Original предлагает купить Cobra Mk IV после посадки на станцию.
     CobraMk4Offer,
+    /// Original сообщил о захвате корабля при посадке: игра окончена.
+    /// `galaxy` — номер галактики так, как его печатает код `0x01` (с единицы).
+    ShipCaptured { thargoid: bool, galaxy: u8 },
 }
 
 /// Наблюдатель состояния миссий. Хранит снимок полей и события, уже показанные
@@ -107,6 +122,9 @@ pub struct Missions {
     /// снимается, когда Z80 уходит из цикла: отказ не меняет флаги, поэтому
     /// при следующей посадке предложение должно появиться снова.
     cobra_offer_announced: bool,
+    /// Захват корабля показывается один раз. После выхода из цикла ожидания
+    /// защёлка снимается: следующая игра должна снова окончиться захватом.
+    capture_announced: bool,
 }
 
 impl Missions {
@@ -182,8 +200,10 @@ impl Missions {
     pub fn observe_z80(&mut self, pc: u16, sp: u16, mem: &[u8], message_token: u8) {
         if !(WAIT_PC_START..=WAIT_PC_END).contains(&pc) {
             // Отказ от Cobra Mk IV не меняет ни одного флага original, поэтому
-            // защёлку снимаем по выходу Z80 из цикла ожидания.
+            // защёлку снимаем по выходу Z80 из цикла ожидания. Захват корабля
+            // тоже должен сработать в следующей игре.
             self.cobra_offer_announced = false;
+            self.capture_announced = false;
             return;
         }
         if mem.get(PRESS_KEY_SYMBOL).copied() != Some(NO_KEY) {
@@ -228,6 +248,27 @@ impl Missions {
             {
                 self.mission3_brief_announced = true;
                 self.pending = Some(MissionMessage::Mission3Briefing);
+            }
+            // Захват корабля при посадке: `loc_D0F6` печатает framed-сообщение
+            // `0x0B` и ждёт клавишу в том же `loc_D114`, что и благодарности.
+            THANKS_CALLER
+                if message_token == MSG_CAPTURE
+                    && attr == ATTR_CAPTURE
+                    && !self.capture_announced =>
+            {
+                self.capture_announced = true;
+                let galaxy = mem
+                    .get(Z80_PILOT_NUM_GALAXY)
+                    .copied()
+                    .unwrap_or(0)
+                    .wrapping_add(1);
+                self.pending = Some(MissionMessage::ShipCaptured {
+                    // `sub_841A` отдаёт `0xD4` при `PilotMission3 == 4`, а
+                    // `GoMission3` с нереальным значением `6` уходит на тот же
+                    // `loc_7295` с готовым `A = 0xD4`.
+                    thargoid: matches!(self.info.mission3, 4 | 6),
+                    galaxy,
+                });
             }
             // Финал 3-й миссии и благодарность первой имеют одинаковый
             // адрес возврата и атрибут. Проверяем токен раньше, иначе при
@@ -280,6 +321,14 @@ impl Missions {
         }
     }
 
+    /// Сообщение о захвате корабля, если original ждёт клавишу именно в нём.
+    pub fn capture_message(&self) -> Option<MissionMessage> {
+        match self.pending {
+            Some(m @ MissionMessage::ShipCaptured { .. }) => Some(m),
+            _ => None,
+        }
+    }
+
     /// Сообщение уже показано и обработано нативным экраном.
     pub fn acknowledge(&mut self, message: MissionMessage) {
         match message {
@@ -289,6 +338,7 @@ impl Missions {
             MissionMessage::Mission3Briefing => self.mission3_brief_announced = true,
             MissionMessage::Mission3Complete => self.mission3_complete_announced = true,
             MissionMessage::CobraMk4Offer => self.cobra_offer_announced = true,
+            MissionMessage::ShipCaptured { .. } => self.capture_announced = true,
         }
         if self.pending == Some(message) {
             self.pending = None;
@@ -561,6 +611,106 @@ mod tests {
             m.take_message(),
             Some(MissionMessage::CobraMk4Offer),
             "после отказа при следующей посадке предложение должно повториться"
+        );
+    }
+
+    fn capture_mem(thargoid: bool) -> Vec<u8> {
+        let mut memory = mem();
+        memory[Z80_MESSAGE_ATTR] = ATTR_CAPTURE;
+        memory[0xD0AF] = if thargoid { 4 } else { 0 };
+        memory[0x4116] = 0x1A;
+        memory[0x4117] = 0xD1;
+        memory
+    }
+
+    #[test]
+    fn z80_recognizes_pirate_capture() {
+        let mut m = Missions::default();
+        let memory = capture_mem(false);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::ShipCaptured {
+                thargoid: false,
+                galaxy: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn z80_recognizes_thargoid_capture() {
+        let mut m = Missions::default();
+        let memory = capture_mem(true);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::ShipCaptured {
+                thargoid: true,
+                galaxy: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn z80_recognizes_unrealistic_thargoid_capture() {
+        let mut m = Missions::default();
+        let mut memory = capture_mem(false);
+        memory[0xD0AF] = 6;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::ShipCaptured {
+                thargoid: true,
+                galaxy: 1,
+            })
+        );
+    }
+
+    #[test]
+    fn capture_reports_the_same_galaxy_number_as_the_original() {
+        let mut m = Missions::default();
+        let mut memory = capture_mem(false);
+        memory[Z80_PILOT_NUM_GALAXY] = 7;
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::ShipCaptured {
+                thargoid: false,
+                galaxy: 8,
+            })
+        );
+    }
+
+    #[test]
+    fn mission3_briefing_is_not_mistaken_for_capture() {
+        let mut m = Missions::default();
+        let memory = capture_mem(false);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_MISSION3_BRIEF);
+        assert_eq!(m.take_message(), None, "брифинг принят за захват");
+    }
+
+    #[test]
+    fn capture_repeats_after_leaving_the_wait_loop() {
+        let mut m = Missions::default();
+        let memory = capture_mem(false);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        let message = m.take_message().expect("нет сообщения о захвате");
+        m.acknowledge(message);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            None,
+            "пока Z80 ждёт клавишу, захват не должен повторяться"
+        );
+        m.observe_z80(0x0000, 0x4116, &memory, 0);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_CAPTURE);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::ShipCaptured {
+                thargoid: false,
+                galaxy: 1,
+            }),
+            "в следующей игре захват должен снова окончить игру"
         );
     }
 }

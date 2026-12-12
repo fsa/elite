@@ -3,9 +3,9 @@
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, CobraOfferPrompt, CobraOfferSession, CobraOfferStep, HandoffScreen, MarketMission,
-    MarketMissionStep, Mission3Prompt, Mission3Session, Mission3Step, MissionCompletePrompt,
-    MissionPrompt, StationNativePending,
+    App, CapturePrompt, CaptureSession, CaptureStep, CobraOfferPrompt, CobraOfferSession,
+    CobraOfferStep, HandoffScreen, MarketMission, MarketMissionStep, Mission3Prompt,
+    Mission3Session, Mission3Step, MissionCompletePrompt, MissionPrompt, StationNativePending,
 };
 use crate::equip;
 use crate::flight;
@@ -25,6 +25,10 @@ const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
 /// Сколько кадров ждать, пока original покажет вопрос миссии, выйдет в
 /// инвентарь или откроет обычное меню.
 const MISSION_WAIT_FRAMES: u16 = 240;
+/// Сколько кадров ждать, пока original после подтверждения захвата дойдёт до
+/// интро. Между циклом ожидания и `loc_739E` original держит `Pause_24Int`
+/// (около 36 кадров) и очищает экран.
+const CAPTURE_HANDOFF_WAIT_FRAMES: u16 = 300;
 /// Сколько кадров ждать вторую строку благодарности после того, как original
 /// уже принял сдачу. Окно показывается сразу по сбросу бита 5, а строка
 /// добавляется позже, когда `sub_D148` дойдёт до цикла `sub_E1F7`.
@@ -77,6 +81,8 @@ impl App<'_> {
         self.mission3_prompt = None;
         self.cobra_offer_session = None;
         self.cobra_offer_prompt = None;
+        self.capture_session = None;
+        self.capture_prompt = None;
         self.machine.mission_answer = 0xFF;
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
     }
@@ -173,6 +179,13 @@ impl App<'_> {
         // Пока идёт загрузка, Z80 должен беспрепятственно дойти до хука.
         // Заморозка станции вернётся после снятия заглушки.
         if self.loading {
+            self.cancel_pending_station();
+            return;
+        }
+        // Пока идёт нативный экран захвата, original после подтверждения ещё
+        // проходит очистку экрана и паузу до `loc_739E`. Заморозка станции
+        // здесь перехватила бы этот переход и не дала бы уйти в интро.
+        if self.capture_session.is_some() {
             self.cancel_pending_station();
             return;
         }
@@ -1180,6 +1193,116 @@ impl App<'_> {
         self.cobra_offer_prompt = None;
     }
 
+    /// Опрос сообщения о захвате корабля. Остальные диалоги остаются в очереди
+    /// для своих сеансов: original использует один и тот же цикл ожидания.
+    pub(super) fn poll_z80_capture(&mut self) -> Option<mission::MissionMessage> {
+        let pc = self.machine.cpu.pc;
+        let sp = self.machine.cpu.sp;
+        let token = self.machine.last_message_token;
+        self.missions.observe_z80(pc, sp, &self.machine.mem, token);
+        let message = self.missions.capture_message()?;
+        self.missions.acknowledge(message);
+        Some(message)
+    }
+
+    /// Original сообщил о захвате и ждёт клавишу в `loc_D114`. Закрываем его
+    /// цикл нативным `Game Over`; флаги и переход в интро по-прежнему делает
+    /// original.
+    pub(super) fn start_z80_capture_session(
+        &mut self,
+        message: mission::MissionMessage,
+    ) -> bool {
+        let mission::MissionMessage::ShipCaptured { thargoid, galaxy } = message else {
+            return false;
+        };
+        self.machine.mission_answer = 0xFF;
+        self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
+        // Вход в нативную станцию вызвал бы `close_all_native()` и снял бы
+        // экран `Game Over` до того, как игрок подтвердит захват.
+        self.cancel_pending_station();
+        self.pending_key = None;
+        self.capture_prompt = Some(CapturePrompt { thargoid, galaxy });
+        self.capture_session = Some(CaptureSession {
+            step: CaptureStep::Message,
+            answer_sent: false,
+            wait_frames: 0,
+        });
+        true
+    }
+
+    /// Один кадр сеанса захвата. Пока экран `Game Over` на месте, Z80 стоит в
+    /// цикле ожидания. После Enter оригиналу отдаётся клавиша, и мы ждём, пока
+    /// он дойдёт до интро; экран остаётся на месте до этого момента.
+    pub(super) fn step_capture_session(&mut self, z80_frames: u64) -> bool {
+        let Some(mut session) = self.capture_session else {
+            return false;
+        };
+        match session.step {
+            CaptureStep::Message => {
+                self.machine.release_all_keys();
+                self.machine.release_joystick();
+                self.pending_key = None;
+                false
+            }
+            CaptureStep::Dismiss => {
+                if z80_frames == 0 {
+                    return false;
+                }
+                if !session.answer_sent {
+                    self.machine.release_all_keys();
+                    self.machine.release_joystick();
+                    self.machine.mission_answer = 0x0D;
+                    self.machine.run_frames(1);
+                    self.machine.mission_answer = 0xFF;
+                    // Дальше original идёт своим ходом; хук чтения клавиши
+                    // больше не нужен и не должен перехватывать интро.
+                    self.machine.remove_hook(MISSION_PROMPT_READ_PC);
+                    session.answer_sent = true;
+                    session.wait_frames = 1;
+                } else {
+                    self.machine.release_all_keys();
+                    self.machine.release_joystick();
+                    self.machine.run_frames(z80_frames);
+                    session.wait_frames = session.wait_frames.saturating_add(1);
+                }
+                if self.machine.intro_seen
+                    || session.wait_frames >= CAPTURE_HANDOFF_WAIT_FRAMES
+                {
+                    self.end_capture_session();
+                } else {
+                    self.capture_session = Some(session);
+                }
+                true
+            }
+        }
+    }
+
+    /// Игрок подтвердил `Game Over`: следующий кадр отдаст Enter original.
+    pub(super) fn dismiss_capture(&mut self) {
+        if let Some(session) = self.capture_session.as_mut() {
+            if session.step == CaptureStep::Message {
+                session.step = CaptureStep::Dismiss;
+            }
+        }
+    }
+
+    fn end_capture_session(&mut self) {
+        self.machine.remove_hook(MISSION_PROMPT_READ_PC);
+        self.machine.mission_answer = 0xFF;
+        self.capture_session = None;
+        self.capture_prompt = None;
+        // `Game Over` держался поверх ролика стыковки, поэтому обычная
+        // синхронизация полёта не вызывалась. Когда original ушёл в интро,
+        // нативный вид нужно закрыть: иначе он пережил бы возвращение на
+        // заставку и следующий запуск игры.
+        if self.machine.intro_seen {
+            self.flight.close();
+            self.pending_flight = None;
+            self.pending_launch = false;
+            self.flight_emulator = false;
+        }
+    }
+
     /// Выключить нативный показ экрана цен.
     pub(super) fn close_market(&mut self) {
         self.market.disable();
@@ -1202,6 +1325,8 @@ impl App<'_> {
             || self.mission3_prompt.is_some()
             || self.cobra_offer_session.is_some()
             || self.cobra_offer_prompt.is_some()
+            || self.capture_session.is_some()
+            || self.capture_prompt.is_some()
             || self.menu
             || self.machine.intro_seen
             || !flight::z80_is_docked(&self.machine.mem)

@@ -378,3 +378,64 @@ fn completion_message_is_not_mistaken_for_mission_offer() {
         Some(crate::mission::MissionMessage::RefugeeThanks)
     );
 }
+
+/// Захват корабля при посадке: нативный `Game Over` держит Z80 в цикле
+/// ожидания, а по Enter original получает клавишу и уходит в интро.
+#[test]
+fn capture_waits_for_enter_and_returns_to_intro() {
+    let opts = test_options();
+    let mut app = App::new(docked_machine(), &opts);
+    // Original уже напечатал сообщение и стоит в `loc_E1FD`; на стеке —
+    // возврат в `loc_D114`, за ним возврат в `sub_728D`.
+    app.machine.mem[0xFC0D] = 0xFF; // PressKeyPrnSymbol: клавиша не нажата
+    app.machine.mem[0x5820] = 0x17; // красная заливка framed-сообщения
+    app.machine.mem[0xD065] = 6; // PilotNumGalaxy: в тексте будет 7
+    app.machine.mem[0xD0AF] = 0; // PilotMission3: пиратский вариант
+    app.machine.mem[0x4110..0x4112].copy_from_slice(&0xD11Au16.to_le_bytes());
+    app.machine.mem[0x4112..0x4114].copy_from_slice(&0x7298u16.to_le_bytes());
+    app.machine.cpu.sp = 0x4110;
+    app.machine.cpu.pc = 0xE1FD;
+    app.machine.cpu.iff1 = true;
+    app.machine.cpu.iff2 = true;
+    app.machine.last_message_token = 0x0B;
+    // Как при настоящей стыковке: нативный вид уже открыт, но `Game Over`
+    // рисуется поверх него и не даёт синхронизации закрыть полёт.
+    app.flight.open(0);
+    app.follow_flight_screen();
+    assert!(app.flight.active);
+
+    let message = app.poll_z80_capture().expect("захват не распознан");
+    assert!(app.start_z80_capture_session(message));
+    let prompt = app.capture_prompt.expect("экран Game Over не открылся");
+    assert!(!prompt.thargoid, "для PilotMission3 = 0 нужны пираты");
+    assert_eq!(prompt.galaxy, 7, "номер галактики как в original");
+    assert!(app.capture_session.is_some());
+
+    // Пока экран на месте, Z80 стоит в цикле ожидания.
+    let pc = app.machine.cpu.pc;
+    assert!(!app.step_capture_session(1));
+    assert_eq!(app.machine.cpu.pc, pc, "Z80 сдвинулся под Game Over");
+    // Посторонняя клавиша экран не закрывает.
+    app.key_event(KeyCode::KeyQ, true, false);
+    assert!(!app.step_capture_session(1));
+    assert_eq!(app.machine.cpu.pc, pc, "Z80 сдвинулся от посторонней клавиши");
+
+    // Enter отдаёт в цикл `0x0D`; дальше original сам доходит до интро.
+    app.key_event(KeyCode::Enter, true, false);
+    let mut frames = 0;
+    while app.capture_session.is_some() && frames < 1000 {
+        app.step_capture_session(1);
+        frames += 1;
+    }
+    assert_eq!(app.machine.mission_answer, 0xFF, "ответ не сброшен");
+    assert!(app.capture_session.is_none(), "сеанс захвата не завершился");
+    assert!(app.capture_prompt.is_none(), "экран Game Over не закрылся");
+    assert!(
+        app.machine.intro_seen,
+        "original не ушёл в интро после подтверждения"
+    );
+    assert!(
+        !app.flight.active,
+        "нативный полёт пережил возвращение в интро"
+    );
+}
