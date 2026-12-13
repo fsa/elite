@@ -78,7 +78,8 @@ pub(super) const LASER_ITEMS: [u8; 5] = [0, 5, 6, 13, 14];
 
 /// Максимум товаров в списке вместе со скрытым `Super Laser` (номер 15).
 pub(super) const MAX_ITEMS: usize = SUPER_LASER_ITEM as usize;
-/// Ограничение обычного списка оригинала: `min(tech+3, 14)`.
+/// Полный обычный список оригинала: 14 записей. При `tech+3 >= 12`
+/// `Cmd_4_EquipShip` печатает сразу 14 товаров (`add a,3; cp 0Ch; ld a,0Eh`).
 pub(super) const LIST_MAX: usize = 14;
 /// Номер товара «Large Cargo Bay» (`PilotLargeCargo`).
 pub(super) const CARGO_BAY_ITEM: u8 = 3;

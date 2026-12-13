@@ -26,10 +26,15 @@ impl Shop {
             *l = mem[p + OFF_LASERS + i];
         }
         self.in_flight = mem[self.layout.in_danger as usize] != 0;
-        // Число товаров: `tech+3`, но не больше 14 (`cp 0Ch; jr c; ld a,0Eh`).
+        // Число товаров: `tech+3`, а при `tech+3 >= 12` сразу 14
+        // (`add a,3; cp 0Ch; jr c; ld a,0Eh`). Поэтому уже с tech=9
+        // печатается весь обычный список 1..14, а не `min(tech+3, 14)`.
         // Скрытый 15-й товар `sub_D8CE` разрешает при `tech+1 >= 15`; здесь он
         // показывается последней строкой, чтобы его можно было купить мышью.
-        let mut n = (self.tech as usize + 3).min(LIST_MAX);
+        let mut n = self.tech as usize + 3;
+        if n >= 0x0C {
+            n = LIST_MAX;
+        }
         if self.tech >= SUPER_LASER_TECH {
             n = SUPER_LASER_ITEM as usize;
         }

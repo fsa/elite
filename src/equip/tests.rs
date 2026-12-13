@@ -102,14 +102,15 @@ fn cash_of(mem: &[u8]) -> u32 {
     cash_at(mem, KLADOV_SHOP.pilot)
 }
 
-/// Экран открывается по данным командира: список из tech+3 товаров,
-/// установленное оборудование помечено, деньги и система — из памяти.
+/// Экран открывается по данным командира: список из tech+3 товаров
+/// (при `tech+3 >= 12` — весь обычный список из 14), установленное
+/// оборудование помечено, деньги и система — из памяти.
 #[test]
 fn open_reads_commander_and_lists_items() {
     let (shop, _mem) = opened();
     assert!(shop.active);
-    // tech=10 -> 13 товаров: 1..13 (MINING LASER требует tech 11).
-    assert_eq!(shop.rows, (1..=13).collect::<Vec<u8>>());
+    // tech=10: tech+3 >= 12, поэтому печатаются все 14 обычных товаров.
+    assert_eq!(shop.rows, (1..=14).collect::<Vec<u8>>());
     assert_eq!(shop.cash, 327 * 10000 + 9868);
     assert_eq!(shop.system, "LAVE");
     assert!(shop.fitted[3], "грузовой отсек должен быть установлен");
@@ -117,6 +118,19 @@ fn open_reads_commander_and_lists_items() {
     assert!(!shop.fitted[11], "докинг-компьютер не установлен");
     assert_eq!(shop.missiles, MISSILES_MAX);
     assert!(!shop.in_flight);
+}
+
+/// Граница длины списка (`0xE990..0xE99B`): пока `tech+3 < 12`, печатается
+/// `tech+3` товаров; при `tech+3 >= 12` оригинал сразу берёт 14.
+#[test]
+fn list_length_jumps_to_14_when_tech_plus_3_reaches_12() {
+    let (mut shop, mut mem) = opened();
+    let p = shop.pilot();
+    for (tech, want) in [(0u8, 3u8), (8, 11), (9, 14), (13, 14)] {
+        mem[p + OFF_TECH] = tech;
+        shop.refresh(&mem);
+        assert_eq!(shop.rows, (1..=want).collect::<Vec<u8>>(), "tech {tech}");
+    }
 }
 
 /// Покупка докинг-компьютера (1500.0): флаг установлен, деньги списаны;
