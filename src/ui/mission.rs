@@ -123,8 +123,8 @@ pub(crate) fn draw_capture(frame: &mut Frame, thargoid: bool, galaxy: u8) {
 
 /// Текст захвата как в original: номер галактики и вариант «Pirates»/«Thargons».
 fn capture_text(thargoid: bool, galaxy: u8) -> String {
-    let ship = if thargoid { "THARGONS" } else { "PIRATES" };
-    format!("SHIP BOARDED BY {galaxy} {ship}!\n\nTHEY SHOW NO MERCY")
+    let ship = if thargoid { "Thargons" } else { "Pirates" };
+    format!("Ship Boarded By {galaxy} {ship}!\n\nThey Show No Mercy")
 }
 
 /// Нарисовать синее сообщение original после доставки пассажиров.
@@ -428,11 +428,11 @@ mod tests {
     fn capture_text_matches_original_variant_and_galaxy() {
         assert_eq!(
             capture_text(false, 1),
-            "SHIP BOARDED BY 1 PIRATES!\n\nTHEY SHOW NO MERCY"
+            "Ship Boarded By 1 Pirates!\n\nThey Show No Mercy"
         );
         assert_eq!(
             capture_text(true, 8),
-            "SHIP BOARDED BY 8 THARGONS!\n\nTHEY SHOW NO MERCY"
+            "Ship Boarded By 8 Thargons!\n\nThey Show No Mercy"
         );
     }
 
