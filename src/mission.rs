@@ -27,6 +27,23 @@ const ATTR_THANKS: u8 = 0x0F;
 /// Захват корабля при посадке (`loc_D0F6`): framed-сообщение `0x0B` и
 /// красная заливка `0x17`.
 const ATTR_CAPTURE: u8 = 0x17;
+/// `GoMissionWar`: возврат из `sub_E1F7` в самом вопросе об участии в войне.
+const WAR_OFFER_CALLER: u16 = 0xD743;
+/// Атрибут заливки вопроса войны (`DE=0xAC1F`): белые чернила по фиолетовому.
+const ATTR_WAR_OFFER: u8 = 0x1F;
+/// Атрибут заливки остальных сообщений войны (`E=0x17`): белые по красному.
+const ATTR_WAR_MESSAGE: u8 = 0x17;
+/// Номера сообщений `GoMissionWar`. Вопрос печатается самим `sub_D162`,
+/// остальные идут через `loc_D145 -> sub_D148 -> sub_D162`.
+const MSG_WAR_OFFER: u8 = 0xAC;
+/// Подтверждение участия (`D=0xAD`) сразу после `Y`.
+const MSG_WAR_ACCEPT: u8 = 0xAD;
+/// Повышения по рангу: `D = 0xB4 + ранг`, ранги 1..3 дают `0xB5..0xB7`.
+const MSG_WAR_RANK_FIRST: u8 = 0xB5;
+const MSG_WAR_RANK_LAST: u8 = 0xB7;
+/// Ранг 4 (`0xB8`) печатает текст демобилизации: так устроен original. Тот же
+/// токен используется, когда война действительно закончилась.
+const MSG_WAR_DEMOB: u8 = 0xB8;
 
 /// PC цикла `ld a,(PressKeyPrnSymbol)` в `sub_E1F7`.
 const WAIT_PC_START: u16 = 0xE1FD;
@@ -97,6 +114,12 @@ pub enum MissionMessage {
     /// Original сообщил о захвате корабля при посадке: игра окончена.
     /// `galaxy` — номер галактики так, как его печатает код `0x01` (с единицы).
     ShipCaptured { thargoid: bool, galaxy: u8 },
+    /// Original предлагает участвовать в войне с таргонами (`Y/N`).
+    WarOffer,
+    /// Сообщение войны: подтверждение участия, повышение в звании или
+    /// демобилизация. `token` — номер сообщения `PrintMessage2`, по нему
+    /// нативный экран выбирает точный текст original.
+    WarMessage { token: u8 },
 }
 
 /// Наблюдатель состояния миссий. Хранит снимок полей и события, уже показанные
@@ -125,6 +148,11 @@ pub struct Missions {
     /// Захват корабля показывается один раз. После выхода из цикла ожидания
     /// защёлка снимается: следующая игра должна снова окончиться захватом.
     capture_announced: bool,
+    /// Военные сообщения original повторяет в цикле ожидания. Защёлка не даёт
+    /// показать текущее сообщение повторно; нативный сеанс снимает её сам перед
+    /// поиском следующего (`reset_war`), потому что `0xAD` печатается в том же
+    /// цикле ожидания.
+    war_announced: bool,
 }
 
 impl Missions {
@@ -201,9 +229,11 @@ impl Missions {
         if !(WAIT_PC_START..=WAIT_PC_END).contains(&pc) {
             // Отказ от Cobra Mk IV не меняет ни одного флага original, поэтому
             // защёлку снимаем по выходу Z80 из цикла ожидания. Захват корабля
-            // тоже должен сработать в следующей игре.
+            // тоже должен сработать в следующей игре. Военную защёлку снимаем
+            // здесь же на случай, если сеанс её не успел освободить.
             self.cobra_offer_announced = false;
             self.capture_announced = false;
+            self.war_announced = false;
             return;
         }
         if mem.get(PRESS_KEY_SYMBOL).copied() != Some(NO_KEY) {
@@ -238,6 +268,30 @@ impl Missions {
             {
                 self.mission3_offer_announced = true;
                 self.pending = Some(MissionMessage::Mission3Offer);
+            }
+            // Вопрос об участии в войне печатается до цикла ожидания и ждёт
+            // `Y/N` прямо в `GoMissionWar`.
+            WAR_OFFER_CALLER
+                if message_token == MSG_WAR_OFFER
+                    && attr == ATTR_WAR_OFFER
+                    && !self.war_announced =>
+            {
+                self.war_announced = true;
+                self.pending = Some(MissionMessage::WarOffer);
+            }
+            // Остальные военные сообщения идут через `loc_D145` с тем же
+            // адресом возврата и атрибутом, что и захват; различаем по токену.
+            THANKS_CALLER
+                if (message_token == MSG_WAR_ACCEPT
+                    || (MSG_WAR_RANK_FIRST..=MSG_WAR_RANK_LAST).contains(&message_token)
+                    || message_token == MSG_WAR_DEMOB)
+                    && attr == ATTR_WAR_MESSAGE
+                    && !self.war_announced =>
+            {
+                self.war_announced = true;
+                self.pending = Some(MissionMessage::WarMessage {
+                    token: message_token,
+                });
             }
             THANKS_CALLER
                 if message_token == MSG_MISSION3_BRIEF
@@ -329,6 +383,24 @@ impl Missions {
         }
     }
 
+    /// Военное сообщение, если original ждёт клавишу именно в нём.
+    pub fn war_message(&self) -> Option<MissionMessage> {
+        match self.pending {
+            Some(m @ (MissionMessage::WarOffer | MissionMessage::WarMessage { .. })) => Some(m),
+            _ => None,
+        }
+    }
+
+    /// Снять военную защёлку, не дожидаясь выхода Z80 из цикла ожидания.
+    ///
+    /// Нативный сеанс сам отдаёт ответ и сразу смотрит следующее сообщение;
+    /// между вопросом `0xAC` и подтверждением `0xAD` original печатает новое
+    /// сообщение в том же кадре, поэтому наблюдение может не увидеть PC вне
+    /// цикла ожидания.
+    pub fn reset_war(&mut self) {
+        self.war_announced = false;
+    }
+
     /// Сообщение уже показано и обработано нативным экраном.
     pub fn acknowledge(&mut self, message: MissionMessage) {
         match message {
@@ -339,6 +411,9 @@ impl Missions {
             MissionMessage::Mission3Complete => self.mission3_complete_announced = true,
             MissionMessage::CobraMk4Offer => self.cobra_offer_announced = true,
             MissionMessage::ShipCaptured { .. } => self.capture_announced = true,
+            MissionMessage::WarOffer | MissionMessage::WarMessage { .. } => {
+                self.war_announced = true
+            }
         }
         if self.pending == Some(message) {
             self.pending = None;
@@ -711,6 +786,93 @@ mod tests {
                 galaxy: 1,
             }),
             "в следующей игре захват должен снова окончить игру"
+        );
+    }
+
+    fn war_offer_mem() -> Vec<u8> {
+        let mut memory = mem();
+        memory[Z80_MESSAGE_ATTR] = ATTR_WAR_OFFER;
+        memory[0x4116] = 0x43;
+        memory[0x4117] = 0xD7;
+        memory
+    }
+
+    #[test]
+    fn z80_recognizes_war_offer() {
+        let mut m = Missions::default();
+        let memory = war_offer_mem();
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_OFFER);
+        assert_eq!(m.take_message(), Some(MissionMessage::WarOffer));
+    }
+
+    fn war_message_mem() -> Vec<u8> {
+        let mut memory = mem();
+        memory[Z80_MESSAGE_ATTR] = ATTR_WAR_MESSAGE;
+        memory[0x4116] = 0x1A;
+        memory[0x4117] = 0xD1;
+        memory
+    }
+
+    #[test]
+    fn z80_recognizes_war_promotions() {
+        for token in [MSG_WAR_ACCEPT, MSG_WAR_RANK_FIRST, MSG_WAR_RANK_LAST] {
+            let mut m = Missions::default();
+            let memory = war_message_mem();
+            m.observe_z80(0xE1FD, 0x4116, &memory, token);
+            assert_eq!(
+                m.take_message(),
+                Some(MissionMessage::WarMessage { token }),
+                "не распознано сообщение войны {token:#04X}"
+            );
+        }
+    }
+
+    #[test]
+    fn z80_recognizes_war_demobilization() {
+        let mut m = Missions::default();
+        let memory = war_message_mem();
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_DEMOB);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::WarMessage {
+                token: MSG_WAR_DEMOB
+            })
+        );
+    }
+
+    #[test]
+    fn war_message_is_not_mistaken_for_capture() {
+        let mut m = Missions::default();
+        let memory = war_message_mem();
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_ACCEPT);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::WarMessage {
+                token: MSG_WAR_ACCEPT
+            }),
+            "сообщение войны принято за захват"
+        );
+    }
+
+    #[test]
+    fn war_offer_repeats_after_leaving_the_wait_loop() {
+        let mut m = Missions::default();
+        let memory = war_offer_mem();
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_OFFER);
+        let message = m.take_message().expect("нет предложения войны");
+        m.acknowledge(message);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_OFFER);
+        assert_eq!(
+            m.take_message(),
+            None,
+            "пока Z80 ждёт клавишу, вопрос не должен повторяться"
+        );
+        m.observe_z80(0x0000, 0x4116, &memory, 0);
+        m.observe_z80(0xE1FD, 0x4116, &memory, MSG_WAR_OFFER);
+        assert_eq!(
+            m.take_message(),
+            Some(MissionMessage::WarOffer),
+            "после выхода из цикла вопрос должен снова стать видимым"
         );
     }
 }

@@ -309,7 +309,10 @@ impl App<'_> {
         // этом кадре (после предыдущего `run_frames`). Сеанс нужно открыть до
         // `maybe_enter_native_station()`, иначе вход в нативную станцию вызовет
         // `close_all_native()` и снимет только что показанный экран.
-        if self.market_mission.is_none() && self.mission3_session.is_none() {
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.war_session.is_none()
+        {
             if let Some(message) = self.poll_z80_mission3_message() {
                 self.start_z80_mission3_session(message);
             }
@@ -321,6 +324,7 @@ impl App<'_> {
             && self.mission_prompt.is_none()
             && self.mission_complete_prompt.is_none()
             && self.cobra_offer_session.is_none()
+            && self.war_session.is_none()
         {
             if let Some(message) = self.poll_z80_cobra_offer() {
                 self.start_z80_cobra_offer_session(message);
@@ -335,9 +339,24 @@ impl App<'_> {
             && self.mission_complete_prompt.is_none()
             && self.cobra_offer_session.is_none()
             && self.capture_session.is_none()
+            && self.war_session.is_none()
         {
             if let Some(message) = self.poll_z80_capture() {
                 self.start_z80_capture_session(message);
+            }
+        }
+        // Военные сообщения `GoMissionWar` original показывает первыми в
+        // `sub_5FA1` и тоже ждёт клавишу в `sub_E1F7`.
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+            && self.capture_session.is_none()
+            && self.war_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_war() {
+                self.start_z80_war_session(message);
             }
         }
 
@@ -408,6 +427,12 @@ impl App<'_> {
             self.machine.release_joystick();
             self.pending_key = None;
             self.play_frame_audio(false);
+        } else if self.war_session.is_some() {
+            // Военное сообщение `GoMissionWar`: пока экран на месте, Z80 стоит
+            // в цикле ожидания; ответ подставляется в его чтение клавиши.
+            let ran = self.step_war_session(z80_frames);
+            emulator_ran = ran;
+            self.play_frame_audio(ran);
         } else if self.capture_session.is_some() {
             // Захват корабля: пока `Game Over` на экране, Z80 стоит; после
             // подтверждения original получает Enter и уходит в интро.
@@ -643,7 +668,10 @@ impl App<'_> {
     fn after_frame_step(&mut self, emulator_ran: bool) {
         // Original может сам дойти до диалога 3-й миссии во время стыковки или
         // прыжка. Сеанс должен появиться до возможной заморозки на станции.
-        if self.market_mission.is_none() && self.mission3_session.is_none() {
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.war_session.is_none()
+        {
             if let Some(message) = self.poll_z80_mission3_message() {
                 self.start_z80_mission3_session(message);
             }
@@ -653,6 +681,7 @@ impl App<'_> {
             && self.mission_prompt.is_none()
             && self.mission_complete_prompt.is_none()
             && self.cobra_offer_session.is_none()
+            && self.war_session.is_none()
         {
             if let Some(message) = self.poll_z80_cobra_offer() {
                 self.start_z80_cobra_offer_session(message);
@@ -667,9 +696,25 @@ impl App<'_> {
             && self.mission_complete_prompt.is_none()
             && self.cobra_offer_session.is_none()
             && self.capture_session.is_none()
+            && self.war_session.is_none()
         {
             if let Some(message) = self.poll_z80_capture() {
                 self.start_z80_capture_session(message);
+            }
+        }
+        // Военные сообщения `GoMissionWar` original показывает первыми в
+        // `sub_5FA1` и тоже ждёт клавишу в `sub_E1F7`. Сеанс открываем до
+        // заморозки станции, иначе `close_all_native()` снимет экран.
+        if self.market_mission.is_none()
+            && self.mission3_session.is_none()
+            && self.mission_prompt.is_none()
+            && self.mission_complete_prompt.is_none()
+            && self.cobra_offer_session.is_none()
+            && self.capture_session.is_none()
+            && self.war_session.is_none()
+        {
+            if let Some(message) = self.poll_z80_war() {
+                self.start_z80_war_session(message);
             }
         }
 
@@ -937,6 +982,14 @@ impl App<'_> {
                 &mut self.machine.hd,
                 prompt.thargoid,
                 prompt.galaxy,
+            );
+        }
+        // Военное сообщение `GoMissionWar`: вопрос или повышение в звании.
+        if let Some(prompt) = self.war_prompt {
+            crate::ui::mission::draw_war(
+                &mut self.machine.hd,
+                prompt,
+                &self.state.mission_planet,
             );
         }
         // Синее сообщение сдачи original показывается поверх страницы captain.

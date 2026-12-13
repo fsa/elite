@@ -226,6 +226,42 @@ pub(crate) struct CapturePrompt {
     pub(crate) galaxy: u8,
 }
 
+/// Фаза сеанса военных сообщений `GoMissionWar`. Original уже напечатал экран и
+/// ждёт клавишу в `sub_E1F7`; нативный слой показывает свой экран и подставляет
+/// ответ. Записи флагов делает original.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WarStep {
+    /// Вопрос об участии `Y/N`: Z80 стоит в цикле ожидания.
+    Prompt,
+    /// Информационное сообщение: Z80 стоит, Enter закрывает экран.
+    Message,
+    /// Ответ `Y/N` отдан original: ждём следующее сообщение (`0xAD` после `Y`).
+    AwaitNext,
+    /// Enter передан original: снять сеанс.
+    Dismiss,
+}
+
+#[derive(Clone, Copy)]
+struct WarSession {
+    step: WarStep,
+    /// `true` — `Y`, `false` — `N`.
+    accept: bool,
+    /// Ответ уже отдан в цикл ожидания `sub_E1F7`.
+    answer_sent: bool,
+    /// Защита от застревания, если следующего сообщения не будет.
+    wait_frames: u16,
+}
+
+/// Нативный экран военного сообщения поверх ожидания original.
+#[derive(Clone, Copy)]
+pub(crate) enum WarPrompt {
+    /// Вопрос об участии в войне.
+    Offer { accept: bool },
+    /// Подтверждение участия, повышение в звании или демобилизация. `token` —
+    /// номер сообщения `PrintMessage2` (`0xAD`, `0xB5..0xB8`).
+    Message { token: u8 },
+}
+
 /// Частота кадров ZX Spectrum: 50 кадров в секунду (кадр каждые 20 мс).
 const Z80_FRAME_TIME: Duration = Duration::from_micros(1_000_000 / 50);
 /// Целевая частота отображения. Держим 50 Гц, чтобы 1 кадр рендера = 1 кадр
@@ -363,6 +399,10 @@ struct App<'a> {
     capture_session: Option<CaptureSession>,
     /// Нативный экран `Game Over` с текстом захвата.
     capture_prompt: Option<CapturePrompt>,
+    /// Сеанс военного сообщения (`GoMissionWar`) после посадки.
+    war_session: Option<WarSession>,
+    /// Нативный экран войны: вопрос об участии или сообщение о звании.
+    war_prompt: Option<WarPrompt>,
     /// Экран полёта (F1) — нативный рендер по данным Z80. Пока он активен,
     /// окно занимает вид из кабины и нативная приборная панель; эмулятор
     /// продолжает работать и задаёт мир, поэтому ввод идёт в игру.
@@ -542,6 +582,8 @@ impl<'a> App<'a> {
             cobra_offer_prompt: None,
             capture_session: None,
             capture_prompt: None,
+            war_session: None,
+            war_prompt: None,
             flight: flight::Flight::with_debug(opts.debug),
             was_at_station,
             splash: splash::Splash::with_debug(opts.debug),

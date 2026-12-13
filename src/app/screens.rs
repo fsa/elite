@@ -6,6 +6,7 @@ use super::{
     App, CapturePrompt, CaptureSession, CaptureStep, CobraOfferPrompt, CobraOfferSession,
     CobraOfferStep, HandoffScreen, MarketMission, MarketMissionStep, Mission3Prompt,
     Mission3Session, Mission3Step, MissionCompletePrompt, MissionPrompt, StationNativePending,
+    WarPrompt, WarSession, WarStep,
 };
 use crate::equip;
 use crate::flight;
@@ -22,6 +23,9 @@ use crate::world;
 const MISSION_PROMPT_READ_PC: u16 = 0xE1FD;
 /// Сколько кадров ждать следующий диалог после согласия на 3-ю миссию.
 const MISSION3_BRIEF_WAIT_FRAMES: u16 = 300;
+/// Сколько кадров ждать подтверждение `0xAD` после `Y` в вопросе войны.
+/// Original печатает его сразу, поэтому хватает нескольких кадров.
+const WAR_NEXT_WAIT_FRAMES: u16 = 8;
 /// Сколько кадров ждать, пока original покажет вопрос миссии, выйдет в
 /// инвентарь или откроет обычное меню.
 const MISSION_WAIT_FRAMES: u16 = 240;
@@ -83,6 +87,8 @@ impl App<'_> {
         self.cobra_offer_prompt = None;
         self.capture_session = None;
         self.capture_prompt = None;
+        self.war_session = None;
+        self.war_prompt = None;
         self.machine.mission_answer = 0xFF;
         self.machine.remove_hook(MISSION_PROMPT_READ_PC);
     }
@@ -199,7 +205,10 @@ impl App<'_> {
         // Mk IV, заморозка станции вызвала бы `close_all_native()` и сняла бы
         // нативный экран до ответа. После диалога станция снова станет
         // нативной обычным порядком.
-        if self.mission3_session.is_some() || self.cobra_offer_session.is_some() {
+        if self.mission3_session.is_some()
+            || self.cobra_offer_session.is_some()
+            || self.war_session.is_some()
+        {
             self.cancel_pending_station();
             return;
         }
@@ -1303,6 +1312,161 @@ impl App<'_> {
         }
     }
 
+    /// Опрос военного сообщения `GoMissionWar`. Остальные диалоги остаются в
+    /// очереди: original использует один и тот же цикл ожидания клавиши.
+    pub(super) fn poll_z80_war(&mut self) -> Option<mission::MissionMessage> {
+        let pc = self.machine.cpu.pc;
+        let sp = self.machine.cpu.sp;
+        let token = self.machine.last_message_token;
+        self.missions.observe_z80(pc, sp, &self.machine.mem, token);
+        let message = self.missions.war_message()?;
+        self.missions.acknowledge(message);
+        Some(message)
+    }
+
+    /// Original начал военный диалог сам. Открываем нативный экран и
+    /// перехватываем чтение клавиши; все записи флагов делает original.
+    pub(super) fn start_z80_war_session(&mut self, message: mission::MissionMessage) -> bool {
+        let (prompt, step) = match message {
+            mission::MissionMessage::WarOffer => (WarPrompt::Offer { accept: true }, WarStep::Prompt),
+            mission::MissionMessage::WarMessage { token } => {
+                (WarPrompt::Message { token }, WarStep::Message)
+            }
+            _ => return false,
+        };
+        self.machine.mission_answer = 0xFF;
+        self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
+        // Заморозка нативной станции вызвала бы `close_all_native()` и сняла
+        // диалог до ответа. После него станция снова станет нативной обычным
+        // порядком.
+        self.cancel_pending_station();
+        self.pending_key = None;
+        self.war_prompt = Some(prompt);
+        self.war_session = Some(WarSession {
+            step,
+            accept: true,
+            answer_sent: false,
+            wait_frames: 0,
+        });
+        true
+    }
+
+    /// Один кадр военного сеанса. Пока экран на месте, Z80 стоит в цикле
+    /// ожидания; ответ подставляется через хук `PressKeyPrnSymbol`.
+    pub(super) fn step_war_session(&mut self, z80_frames: u64) -> bool {
+        let Some(mut session) = self.war_session else {
+            return false;
+        };
+        match session.step {
+            WarStep::Prompt | WarStep::Message => {
+                self.machine.release_all_keys();
+                self.machine.release_joystick();
+                self.pending_key = None;
+                false
+            }
+            WarStep::AwaitNext => {
+                if z80_frames == 0 {
+                    return false;
+                }
+                self.machine.release_all_keys();
+                self.machine.release_joystick();
+                // Ответ отдаём один раз: иначе та же клавиша закроет следующее
+                // сообщение, если оно ещё не напечатано.
+                if session.answer_sent {
+                    self.machine.mission_answer = 0xFF;
+                } else {
+                    self.machine.mission_answer = if session.accept { 0x59 } else { 0x4E };
+                    session.answer_sent = true;
+                }
+                self.machine.run_frames(1);
+                self.machine.mission_answer = 0xFF;
+                // После `Y` original печатает `0xAD` в том же общем цикле и не
+                // выходит из него. Снимаем защёлку и сразу смотрим следующее
+                // сообщение, иначе подтверждение осталось бы скрытым.
+                self.missions.reset_war();
+                if let Some(message) = self.poll_z80_war() {
+                    let (prompt, step) = match message {
+                        mission::MissionMessage::WarOffer => {
+                            (WarPrompt::Offer { accept: true }, WarStep::Prompt)
+                        }
+                        mission::MissionMessage::WarMessage { token } => {
+                            (WarPrompt::Message { token }, WarStep::Message)
+                        }
+                        _ => return false,
+                    };
+                    self.war_prompt = Some(prompt);
+                    session.step = step;
+                    session.wait_frames = 0;
+                    self.war_session = Some(session);
+                    return true;
+                }
+                // Отказ или конец цепочки: ждём следующее сообщение лишь
+                // несколько кадров, затем возвращаем управление original.
+                session.wait_frames = session.wait_frames.saturating_add(1);
+                if session.wait_frames >= WAR_NEXT_WAIT_FRAMES {
+                    self.end_war_session();
+                } else {
+                    self.war_session = Some(session);
+                }
+                true
+            }
+            WarStep::Dismiss => {
+                if z80_frames == 0 {
+                    return false;
+                }
+                self.machine.release_all_keys();
+                self.machine.release_joystick();
+                self.machine.mission_answer = 0x0D;
+                self.machine.run_frames(1);
+                self.machine.mission_answer = 0xFF;
+                self.end_war_session();
+                true
+            }
+        }
+    }
+
+    /// Ответ на вопрос войны: следующий кадр передаст `Y/N` original.
+    pub(super) fn answer_war_prompt(&mut self, accept: bool) {
+        if let Some(WarPrompt::Offer { accept: current }) = self.war_prompt.as_mut() {
+            *current = accept;
+        }
+        if let Some(session) = self.war_session.as_mut() {
+            if session.step == WarStep::Prompt {
+                session.accept = accept;
+                session.answer_sent = false;
+                session.wait_frames = 0;
+                session.step = WarStep::AwaitNext;
+            }
+        }
+    }
+
+    pub(super) fn toggle_war_prompt(&mut self) {
+        if let Some(WarPrompt::Offer { accept }) = self.war_prompt.as_mut() {
+            *accept = !*accept;
+            if let Some(session) = self.war_session.as_mut() {
+                session.accept = *accept;
+            }
+        }
+    }
+
+    /// Информационное сообщение войны закрыто: original получит Enter.
+    pub(super) fn acknowledge_war_message(&mut self) {
+        if let Some(session) = self.war_session.as_mut() {
+            if session.step == WarStep::Message {
+                session.step = WarStep::Dismiss;
+            }
+        }
+    }
+
+    fn end_war_session(&mut self) {
+        self.machine.remove_hook(MISSION_PROMPT_READ_PC);
+        self.machine.mission_answer = 0xFF;
+        self.war_session = None;
+        self.war_prompt = None;
+        // Следующее посадочное сообщение original должно снова стать видимым.
+        self.missions.reset_war();
+    }
+
     /// Выключить нативный показ экрана цен.
     pub(super) fn close_market(&mut self) {
         self.market.disable();
@@ -1327,6 +1491,8 @@ impl App<'_> {
             || self.cobra_offer_prompt.is_some()
             || self.capture_session.is_some()
             || self.capture_prompt.is_some()
+            || self.war_session.is_some()
+            || self.war_prompt.is_some()
             || self.menu
             || self.machine.intro_seen
             || !flight::z80_is_docked(&self.machine.mem)

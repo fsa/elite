@@ -206,6 +206,94 @@ pub(crate) fn draw_mission3(
     }
 }
 
+/// Текст вопроса войны из `GoMissionWar`: original печатает его фиолетовым
+/// (атрибут `0x1F`) и ждёт `Y/N`. Крупные строки повторяют вёрстку вопроса
+/// 3-й миссии, сам вопрос сохранён по смыслу оригинала в Title Case.
+const WAR_OFFER: &str =
+    "A Brave Commander\n\nFor A Fighting Service\n\n\nAre You Interested (Y/N)?";
+
+/// Нативный экран `GoMissionWar`. Вопрос повторяет объявление 3-й миссии по
+/// вёрстке; сообщения о звании выглядят как обычный брифинг.
+pub(crate) fn draw_war(frame: &mut Frame, prompt: crate::app::WarPrompt, planet: &str) {
+    use crate::app::WarPrompt;
+    match prompt {
+        WarPrompt::Offer { accept } => {
+            draw_screen(frame, MISSION3_OFFER_BG, "", |frame, area| {
+                draw_centered(frame, area.x, area.top, "Wanted", area.step);
+                draw_wrapped_centered(frame, area, WAR_OFFER, 3);
+                let y = area.top + area.step * 11;
+                draw_answer(frame, area.x, y, "Y - Accept", accept, area.step);
+                draw_answer(
+                    frame,
+                    area.x,
+                    y + area.step * 2,
+                    "N - Refuse",
+                    !accept,
+                    area.step,
+                );
+                frame.draw_text(
+                    ZX_FONT,
+                    area.x,
+                    area.hint,
+                    "Y/N Or Arrows, Enter",
+                    GREY,
+                    area.scale,
+                );
+            });
+        }
+        WarPrompt::Message { token } => {
+            let (title, text) = war_message_text(token, planet);
+            draw_screen(frame, QUESTION_BG, title, |frame, area| {
+                draw_wrapped(frame, area, &text, 2);
+                frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
+            });
+        }
+    }
+}
+
+/// Текст сообщения войны по номеру original (`PrintMessage2`). Тексты взяты из
+/// таблицы сообщений снапшота; обозначение звания и приказ сохранены в Title
+/// Case, как в остальных нативных сообщениях.
+fn war_message_text(token: u8, planet: &str) -> (&'static str, String) {
+    match token {
+        0xAD => (
+            "Mission",
+            "You Are Promoted To The Rank Of Lieutenant.\n\nYour Mission:\n\n\
+             To Save Refugees From The Resisting Planets.\n\nGood Luck!"
+                .to_string(),
+        ),
+        0xB5 => (
+            "Mission",
+            "You Are Promoted To The Rank Of Captain.\n\nYour Mission:\n\n\
+             To Provide Resisting Planets With Firearms And Food.\n\nGood Luck!"
+                .to_string(),
+        ),
+        0xB6 => (
+            "Mission",
+            "You Are Promoted To The Rank Of Major.\n\nYour Mission:\n\n\
+             To Transport Descent To The Occupied Planets.\n\nGood Luck!"
+                .to_string(),
+        ),
+        0xB7 => (
+            "Mission",
+            format!(
+                "You Are Promoted To The Rank Of Lieutenant-Colonel.\n\nYour Mission:\n\n\
+                 To Search And Destroy Hidden Thargon's Base Nearby {}.\n\nGood Luck!",
+                planet
+            ),
+        ),
+        0xB8 => (
+            "Demobilized",
+            // В таблице сообщений original слово напечатано с опечаткой
+            // (`demobilizied`); сохраняем её, как и остальной текст.
+            "You Are Demobilizied.\n\nThargon Invasion Had Stopped,\n\n\
+             But If Is It For Ever?.."
+                .to_string(),
+        ),
+        _ => ("Mission", String::new()),
+    }
+}
+
 /// Печать текста с переносом по словам и тем же межстрочным интервалом.
 /// Пустые строки original сохраняются как пропущенная строка экрана.
 fn draw_wrapped(frame: &mut Frame, area: TextArea, text: &str, first: i32) {
@@ -589,6 +677,39 @@ mod tests {
                 "Anleis as a base for",
                 "their invasion.",
             ]
+        );
+    }
+
+    #[test]
+    fn war_message_text_matches_rank_and_planet() {
+        let (_, lieutenant) = war_message_text(0xAD, "Anleis");
+        assert!(lieutenant.contains("Rank Of Lieutenant"));
+        assert!(lieutenant.contains("Save Refugees"));
+
+        let (_, colonel) = war_message_text(0xB7, "Anleis");
+        assert!(colonel.contains("Lieutenant-Colonel"));
+        assert!(colonel.contains("Nearby Anleis"));
+
+        let (title, demob) = war_message_text(0xB8, "Anleis");
+        assert_eq!(title, "Demobilized");
+        assert!(demob.contains("demobiliz"));
+    }
+
+    #[test]
+    fn war_offer_screen_is_purple_with_white_text() {
+        let mut frame = Frame::new(256, 192);
+        draw_war(
+            &mut frame,
+            crate::app::WarPrompt::Offer { accept: true },
+            "Anleis",
+        );
+        assert!(
+            frame.pixels().iter().any(|&px| px == MISSION3_OFFER_BG),
+            "вопрос войны не залит фиолетовым фоном"
+        );
+        assert!(
+            frame.pixels().iter().any(|&px| px == WHITE),
+            "текст вопроса войны не нарисован"
         );
     }
 }

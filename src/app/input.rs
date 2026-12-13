@@ -697,7 +697,10 @@ impl App<'_> {
             return;
         }
         // Пока Z80 исполняет миссионные проверки, нативные экраны не переключаются.
-        if self.market_mission.is_some() || self.mission3_session.is_some() {
+        if self.market_mission.is_some()
+            || self.mission3_session.is_some()
+            || self.war_session.is_some()
+        {
             return;
         }
 
@@ -808,6 +811,44 @@ impl App<'_> {
     /// Диалоги миссий: 3-я миссия, сообщение о сдаче и нативный Y/N-диалог.
     /// Original уже ждёт клавишу в своём цикле, поэтому ввод не уходит в Z80.
     fn handle_mission_prompts(&mut self, code: KeyCode, repeat: bool) -> bool {
+        // Военное сообщение `GoMissionWar`: вопрос `Y/N` или информационный
+        // экран. original уже ждёт клавишу, ввод в Z80 не уходит.
+        if self.war_prompt.is_some() {
+            if !repeat {
+                match self.war_prompt {
+                    Some(super::WarPrompt::Offer { .. }) => match code {
+                        KeyCode::KeyY => self.answer_war_prompt(true),
+                        KeyCode::KeyN => self.answer_war_prompt(false),
+                        KeyCode::ArrowLeft
+                        | KeyCode::ArrowRight
+                        | KeyCode::ArrowUp
+                        | KeyCode::ArrowDown => self.toggle_war_prompt(),
+                        KeyCode::Enter => {
+                            let accept = match self.war_prompt {
+                                Some(super::WarPrompt::Offer { accept }) => accept,
+                                _ => true,
+                            };
+                            self.answer_war_prompt(accept);
+                        }
+                        _ => {}
+                    },
+                    Some(super::WarPrompt::Message { .. }) => {
+                        if matches!(
+                            code,
+                            KeyCode::Enter | KeyCode::Space | KeyCode::KeyY | KeyCode::KeyN
+                        ) {
+                            self.acknowledge_war_message();
+                        }
+                    }
+                    None => {}
+                }
+            }
+            if let Some((row, bit)) = matrix_pos(code) {
+                self.matrix[row][bit as usize] = false;
+            }
+            return true;
+        }
+
         // Захват корабля: original уже напечатал сообщение и ждёт клавишу.
         // Enter/пробел закрывают нативный `Game Over` и отдают клавишу original,
         // который затем уходит в интро/демо.
