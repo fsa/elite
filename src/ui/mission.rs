@@ -699,7 +699,7 @@ mod tests {
 
         let (title, demob) = war_message_text(0xB8, "Anleis");
         assert_eq!(title, "Demobilized");
-        assert!(demob.contains("demobiliz"));
+        assert!(demob.contains("Demobilizied"));
     }
 
     #[test]

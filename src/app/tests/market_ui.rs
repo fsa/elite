@@ -105,13 +105,14 @@ fn f8_mineral_life_sale_uses_quantity_dialog() {
     assert_eq!(app.machine.mem[minerals], 0);
     assert_eq!(app.machine.mem[p + 40], 7);
     assert_eq!(app.machine.mem[p + 51], 0xFF);
+    let cash = 1000u32 + 7 * 10_000;
     assert_eq!(
         u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),
-        (1000 + 7 * 10_000) % 10_000
+        (cash % 10_000) as u16
     );
     assert_eq!(
         u16::from_le_bytes([app.machine.mem[p + 18], app.machine.mem[p + 19]]),
-        (1000 + 7 * 10_000) / 10_000
+        (cash / 10_000) as u16
     );
 }
 

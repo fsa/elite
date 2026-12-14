@@ -1525,6 +1525,9 @@ impl App<'_> {
         if self.station_native
             && !self.menu
             && !repeat
+            // Диалог продажи Mineral Life забирает все клавиши сам: иначе
+            // Enter открыл бы инвентарь вместо подтверждения выбора.
+            && !self.market.mineral_sale_open()
             && !(self.hdmap.active && self.hdmap.is_searching())
             && self.station_native_command(code)
         {
