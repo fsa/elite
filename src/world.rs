@@ -18,6 +18,8 @@ const PLANET_PRESENT: usize = 0xDEE4;
 const PLANET_NAME: usize = 0xDEED;
 /// Длина обоих полей имени.
 const PLANET_NAME_LEN: usize = 8;
+/// `DescrPlanetData` — состояние генератора почётных имён 3-й миссии.
+const DESCR_PLANET_DATA: usize = 0xDECC;
 
 /// Раскладка адресов сейва/лоада версии Кладова.
 pub fn save_layout_kladov() -> native::SaveLayout {
@@ -148,6 +150,18 @@ pub fn mission_planet_name(mem: &[u8]) -> String {
             .collect(),
         None => String::new(),
     }
+}
+
+/// Состояние генератора почётных имён (`DescrPlanetData`): два 16-битных слова,
+/// которые original заполняет при показе данных планеты (`loc_EE8C`) и
+/// прокручивает при печати имени (`0xD885`). Нужно, когда экран данных планеты
+/// показывает сам эмулятор: нативный генератор должен продолжить с того же
+/// места, что и original.
+pub fn descr_planet_data(mem: &[u8]) -> [u16; 2] {
+    [
+        read_u16(mem, DESCR_PLANET_DATA) as u16,
+        read_u16(mem, DESCR_PLANET_DATA + 2) as u16,
+    ]
 }
 
 /// Прочитать имя из 8-байтного поля: первая буква заглавная, остальные

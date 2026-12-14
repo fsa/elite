@@ -141,6 +141,29 @@ fn fuel_for_distance_matches_game() {
     assert_eq!(fuel_for_distance(0x10000), 1020);
 }
 
+/// Почётное имя 3-й миссии из сообщения original: состояние `DescrPlanetData`
+/// `(0x22F0, 0x3445)` даёт ровно тот пример, что был зашит в нативном тексте.
+#[test]
+fn honour_name_matches_original_example() {
+    let mut honour = Honour::from_state([0x22F0, 0x3445]);
+    assert_eq!(honour.next_name(), "Atloetxe-Ouesmale");
+    // Состояние продолжается: следующее имя уже другое.
+    assert_ne!(honour.next_name(), "Atloetxe-Ouesmale");
+}
+
+/// Семя берётся из `w1`/`w2` показанной планеты (`loc_EE8C`).
+#[test]
+fn honour_seed_comes_from_planet_words() {
+    let mut honour = Honour::default();
+    assert_eq!(
+        honour.next_name(),
+        "Ab-Ab",
+        "исходное DescrPlanetData = 0,0"
+    );
+    honour.seed_from_planet([0x00, 0x00, 0xF0, 0x22, 0x45, 0x34]);
+    assert_eq!(honour.next_name(), "Atloetxe-Ouesmale");
+}
+
 /// Временный диагностический тест: 15-й техуровень в восьми галактиках.
 // cargo test --no-default-features galaxy::tests::probe_tech_level_15 -- --nocapture 2>&1 | tail -60
 

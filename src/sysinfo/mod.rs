@@ -41,6 +41,9 @@ pub struct SysInfo {
     pub current: Info,
     /// Данные выбранной на карте системы.
     pub selected: Info,
+    /// Шесть байт выбранной планеты. Из них original берёт `PlanetData1/2`,
+    /// а затем `DescrPlanetData` генератора почётных имён (`loc_EE8C`).
+    pub selected_state: [u8; 6],
 }
 
 /// Подготовленные данные одной системы.
@@ -77,17 +80,19 @@ impl SysInfo {
 
     /// Открыть экран и вычислить данные текущей и выбранной систем из памяти.
     pub fn open(&mut self, mem: &[u8], layout: galaxy::GalaxyLayout) {
-        let (current, selected) = read_both(mem, layout);
+        let (current, selected, selected_state) = read_both(mem, layout);
         self.current = current;
         self.selected = selected;
+        self.selected_state = selected_state;
         self.active = true;
     }
 
     /// Обновить данные экрана из памяти запущенной игры.
     pub fn refresh(&mut self, mem: &[u8], layout: galaxy::GalaxyLayout) {
-        let (current, selected) = read_both(mem, layout);
+        let (current, selected, selected_state) = read_both(mem, layout);
         self.current = current;
         self.selected = selected;
+        self.selected_state = selected_state;
     }
 
     /// Закрыть экран.
@@ -197,7 +202,10 @@ fn find_planet_index(
 }
 
 /// Прочитать данные текущей и выбранной систем из памяти игры.
-pub(crate) fn read_both(mem: &[u8], layout: galaxy::GalaxyLayout) -> (Info, Info) {
+pub(crate) fn read_both(
+    mem: &[u8],
+    layout: galaxy::GalaxyLayout,
+) -> (Info, Info, [u8; 6]) {
     let seed: [u8; 6] = mem
         .get(layout.seed..layout.seed + 6)
         .and_then(|s| s.try_into().ok())
@@ -224,7 +232,7 @@ pub(crate) fn read_both(mem: &[u8], layout: galaxy::GalaxyLayout) -> (Info, Info
 
     let current = info_from_state(planets[sys_i].state, &current_name, 0);
     let selected = info_from_state(planets[tgt_i].state, &selected_name, distance_tenths);
-    (current, selected)
+    (current, selected, planets[tgt_i].state)
 }
 
 /// Прочитать данные выбранной планеты из подготовленных полей памяти Z80.

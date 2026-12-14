@@ -36,7 +36,7 @@ const MISSION3_OFFER: &str = "A BRAVE COMMANDER\n\nFOR A SPECIAL MISSION\n\n\nAr
 /// цель (`PlanetName`). В брифинге имя идёт один раз в обычном регистре, а в
 /// приказе — капсом.
 const MISSION3_BRIEF: &str = "The Thargons are using the space station at {planet} as a base for their invasion.\n\nYOUR MISSION:\n\nTO DESTROY THE SPACE STATION AT {PLANET}\n\nTake this E.C.M.System Jammer.\n\nGOOD LUCK!";
-const MISSION3_COMPLETE: &str = "Inhabitants of {planet} awards you their highest honour - the Atloetxe-Ouesmale.\n\nLIVE LONG AND PROSPER!";
+const MISSION3_COMPLETE: &str = "Inhabitants of {planet} awards you their highest honour - the {honour}.\n\nLIVE LONG AND PROSPER!";
 
 /// Нарисовать вопрос миссии с подсветкой выбранного ответа.
 pub(crate) fn draw_prompt(frame: &mut Frame, accept: bool, marines: bool) {
@@ -152,12 +152,14 @@ pub(crate) fn draw_completion(frame: &mut Frame, thanks: bool) {
 
 /// Нативный экран диалога 3-й миссии. Все тексты и цвета повторяют original;
 /// нативный слой только закрывает его цикл ожидания клавиши. Имя планеты
-/// берётся из состояния игры, а переносы считаются по ширине экрана: в original
-/// длинная строка может обрываться посреди слова.
+/// берётся из состояния игры, почётное имя — из генератора original, а переносы
+/// считаются по ширине экрана: в original длинная строка может обрываться
+/// посреди слова.
 pub(crate) fn draw_mission3(
     frame: &mut Frame,
     prompt: crate::app::Mission3Prompt,
     planet: &str,
+    honour: &str,
 ) {
     use crate::app::Mission3Prompt;
     match prompt {
@@ -197,7 +199,9 @@ pub(crate) fn draw_mission3(
             });
         }
         Mission3Prompt::Complete => {
-            let text = MISSION3_COMPLETE.replace("{planet}", planet);
+            let text = MISSION3_COMPLETE
+                .replace("{planet}", planet)
+                .replace("{honour}", honour);
             draw_screen(frame, COMPLETE_BG, "MISSION COMPLETE", |frame, area| {
                 draw_wrapped(frame, area, &text, 3);
                 frame.draw_text(ZX_FONT, area.x, area.hint, "Press Enter", GREY, area.scale);
@@ -639,10 +643,13 @@ mod tests {
         let brief = MISSION3_BRIEF
             .replace("{planet}", "Anleis")
             .replace("{PLANET}", &"Anleis".to_uppercase());
-        let complete = MISSION3_COMPLETE.replace("{planet}", "Anleis");
+        let complete = MISSION3_COMPLETE
+            .replace("{planet}", "Anleis")
+            .replace("{honour}", "Ab-Ab");
         assert!(brief.contains("station at Anleis as a base"));
         assert!(brief.contains("STATION AT ANLEIS"));
         assert!(complete.contains("Inhabitants of Anleis awards"));
+        assert!(complete.contains("honour - the Ab-Ab."));
         assert!(!(brief + &complete).contains('{'));
     }
 

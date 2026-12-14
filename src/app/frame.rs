@@ -969,6 +969,7 @@ impl App<'_> {
                 &mut self.machine.hd,
                 prompt,
                 &self.state.mission_planet,
+                &self.mission3_honour,
             );
         }
         // Вопрос о покупке Cobra Mk IV original печатает без цветной заливки:

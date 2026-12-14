@@ -5,6 +5,7 @@ use winit::window::Fullscreen;
 
 use super::{App, SPEED_MULTIPLIER_MAX, SPEED_MULTIPLIER_MIN};
 use crate::flight;
+use crate::galaxy;
 use crate::hdmap;
 use crate::keys::{
     digit_of, emulator_handoff_key, function_game_key, function_view, is_game_key, kempston_bit,
@@ -1382,6 +1383,9 @@ impl App<'_> {
             // игре не отдаём: он не должен сработать как выстрел.
             if !self.start_requested {
                 native::start_game(&mut self.machine, world::save_layout_kladov());
+                // Новая игра начинает с исходного `DescrPlanetData = 0,0`.
+                self.honour = galaxy::Honour::default();
+                self.mission3_honour.clear();
                 self.start_requested = true;
             }
             if let Some((row, bit)) = matrix_pos(KeyCode::Space) {

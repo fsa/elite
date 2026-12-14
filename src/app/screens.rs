@@ -685,6 +685,9 @@ impl App<'_> {
             self.sysinfo
                 .refresh(&self.machine.mem, galaxy::KLADOV_GALAXY);
             self.state.planet = self.sysinfo.selected.name.clone();
+            // `loc_EE8C` обновляет `DescrPlanetData` при каждом показе данных
+            // планеты: генератор почётных имён начинает с её `w1`/`w2`.
+            self.honour.seed_from_planet(self.sysinfo.selected_state);
         } else {
             self.close_hdmap();
             self.shop.close();
@@ -749,6 +752,10 @@ impl App<'_> {
         self.pending_key = None;
         self.sysinfo.open(&self.machine.mem, galaxy::KLADOV_GALAXY);
         self.state.planet = self.sysinfo.selected.name.clone();
+        // Показ данных планеты в original (`loc_EE8C`) заново заполняет
+        // `DescrPlanetData` словами `w1`/`w2` выбранной планеты. Нативный
+        // экран F7 заменяет этот путь, поэтому семя генератора обновляем здесь.
+        self.honour.seed_from_planet(self.sysinfo.selected_state);
         self.native_screen_opened();
     }
 
@@ -1005,6 +1012,12 @@ impl App<'_> {
         };
         self.machine.mission_answer = 0xFF;
         self.machine.install_hook(MISSION_PROMPT_READ_PC, mission_prompt_key, 4);
+        // Завершение 3-й миссии печатает почётное имя один раз, прокручивая
+        // `DescrPlanetData` двумя вызовами `0xD885`. Нативный экран должен
+        // получить то же имя и то же продолжение состояния.
+        if message == mission::MissionMessage::Mission3Complete {
+            self.mission3_honour = self.honour.next_name();
+        }
         // Заморозка нативной станции вызвала бы `close_all_native()` и сняла
         // только что открытый диалог. Original сам дойдёт до своего цикла, а
         // станция снова перейдёт под нативный интерфейс после диалога.

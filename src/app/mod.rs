@@ -25,6 +25,7 @@ use crate::display;
 use crate::docked;
 use crate::equip;
 use crate::flight;
+use crate::galaxy;
 use crate::hdmap;
 use crate::inventory;
 use crate::machine::Spectrum;
@@ -391,6 +392,11 @@ struct App<'a> {
     mission3_session: Option<Mission3Session>,
     /// Экран 3-й миссии поверх ожидания клавиши original.
     mission3_prompt: Option<Mission3Prompt>,
+    /// Генератор почётного имени (`DescrPlanetData` и `0xD885`). Семя —
+    /// данные последней показанной планеты, как в original.
+    honour: galaxy::Honour,
+    /// Имя, сгенерированное для открытого окна завершения 3-й миссии.
+    mission3_honour: String,
     /// Сеанс предложения Cobra Mk IV после посадки.
     cobra_offer_session: Option<CobraOfferSession>,
     /// Нативный вопрос о покупке Cobra Mk IV.
@@ -578,6 +584,8 @@ impl<'a> App<'a> {
             mission_complete_prompt: None,
             mission3_session: None,
             mission3_prompt: None,
+            honour: galaxy::Honour::default(),
+            mission3_honour: String::new(),
             cobra_offer_session: None,
             cobra_offer_prompt: None,
             capture_session: None,
@@ -812,6 +820,14 @@ impl<'a> App<'a> {
         } else {
             Screen::Emulator(OriginalScreen::from_what_on_screen(emu_screen))
         };
+
+        // В режиме эмулятора экран данных планеты рисует original и сам
+        // заполняет `DescrPlanetData` (`loc_EE8C`). Подхватываем его состояние,
+        // чтобы нативное сообщение о завершении 3-й миссии напечатало то же
+        // почётное имя. Нативный экран F7 заполняет семя при открытии.
+        if !show_sysinfo && emu_screen == flight::Z80_SCREEN_INFO_PLANET {
+            self.honour = galaxy::Honour::from_state(world::descr_planet_data(&self.machine.mem));
+        }
 
         self.state = GameState {
             location,

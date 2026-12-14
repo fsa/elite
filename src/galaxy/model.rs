@@ -53,7 +53,8 @@ impl Metric {
 pub struct GalaxyLayout {
     /// Семя галактики (`PilotGalaxyData0`), 6 байт.
     pub seed: usize,
-    /// Таблица диграфов имён (`TxtPairOfChr`/`byte_FDB3`), 64 байт.
+    /// Таблица диграфов имён (`TxtPairOfChr`/`byte_FDB3`), 64 байт. Это окно
+    /// в общую область с `0xFD9B`, сдвинутое на 12 пар.
     pub digraphs: usize,
     /// Номер текущей галактики (`PilotNumGalaxy`, 0..7).
     pub galaxy: usize,

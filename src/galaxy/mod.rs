@@ -32,10 +32,12 @@ pub const COUNT: usize = 256;
 pub const FIELD_TOP: i32 = 24;
 pub const FIELD_HEIGHT: i32 = 128;
 
+mod honour;
 mod math;
 mod model;
 mod name;
 
+pub use honour::Honour;
 pub use math::{distance_to_cursor_ly, fuel_to_cursor, jump_radius, nearest};
 
 #[cfg(test)]
