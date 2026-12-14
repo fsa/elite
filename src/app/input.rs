@@ -747,7 +747,7 @@ impl App<'_> {
 
         // `K` в режиме эмулятора остаётся клавишей Z80 и показывает рынок
         // оригинала; в нативных режимах экран цен открывается обработчиками выше.
-        if self.handle_market_keys(code) {
+        if self.handle_market_keys(code, repeat) {
             return;
         }
         // При открытой карте всё управление принадлежит ей; Z80 при этом
@@ -1073,7 +1073,7 @@ impl App<'_> {
 
     /// Нативный экран цен на станции: стрелки выбирают товар и торгуют им.
     /// В полёте экран только для просмотра, стрелки уходят эмулятору.
-    fn handle_market_keys(&mut self, code: KeyCode) -> bool {
+    fn handle_market_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
         if !(self.market.native
             && !self.menu
             && !self.machine.intro_seen
@@ -1082,7 +1082,7 @@ impl App<'_> {
             return false;
         }
         if self.market.mineral_sale_open() {
-            return self.handle_mineral_sale_keys(code);
+            return self.handle_mineral_sale_keys(code, repeat);
         }
         let trade = match code {
             KeyCode::ArrowUp => Some((-1, false)),
@@ -1122,20 +1122,22 @@ impl App<'_> {
         false
     }
 
-    /// Диалог продажи Mineral Life: влево/вправо меняют количество, вверх/вниз
-    /// выбирают нижнюю кнопку, Enter подтверждает, Esc отменяет.
-    fn handle_mineral_sale_keys(&mut self, code: KeyCode) -> bool {
+    /// Диалог продажи Mineral Life: вверх/вниз выбирают пункт вертикального
+    /// списка, влево/вправо меняют количество на пункте количества, Enter
+    /// подтверждает, Esc отменяет.
+    fn handle_mineral_sale_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
         match code {
-            KeyCode::ArrowLeft => self.market.mineral_sale_increase(),
+            KeyCode::ArrowLeft => self.market.mineral_sale_increase(repeat),
             KeyCode::ArrowRight => self.market.mineral_sale_decrease(),
-            KeyCode::ArrowUp | KeyCode::ArrowDown => self.market.toggle_mineral_sale_button(),
-            KeyCode::Enter => {
+            KeyCode::ArrowUp => self.market.move_mineral_sale_selection(-1),
+            KeyCode::ArrowDown => self.market.move_mineral_sale_selection(1),
+            KeyCode::Enter if !repeat => {
                 let docked = self.state.is_docked()
                     || flight::z80_is_docked(&self.machine.mem);
                 self.market
                     .confirm_mineral_sale(&mut self.machine.mem, docked);
             }
-            KeyCode::Escape => self.market.cancel_mineral_sale(),
+            KeyCode::Escape if !repeat => self.market.cancel_mineral_sale(),
             _ => {}
         }
         // Пока диалог открыт, ни одна клавиша не должна уходить в Z80.

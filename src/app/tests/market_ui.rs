@@ -47,8 +47,8 @@ fn f8_market_trades_with_arrows() {
 }
 
 /// Продажа Minerals при живой минеральной жизни идёт через отдельный диалог:
-/// `←` открывает его и увеличивает количество, `→` уменьшает (не ниже трёх),
-/// `↑`/`↓` выбирают нижнюю кнопку, `Enter` подтверждает, `Esc` отменяет.
+/// `←` открывает его, `↑`/`↓` выбирают пункт, `←`/`→` меняют количество только
+/// на пункте количества, `Enter` подтверждает, `Esc` отменяет.
 #[test]
 fn f8_mineral_life_sale_uses_quantity_dialog() {
     let opts = test_options();
@@ -60,7 +60,9 @@ fn f8_mineral_life_sale_uses_quantity_dialog() {
     let layout = market::KLADOV_MARKET;
     let p = layout.pilot as usize;
     let minerals = p + 23 + 12; // PilotCargo + индекс Minerals
+    let minerals_stock = layout.quantities + 12;
     app.machine.mem[minerals] = 7;
+    app.machine.mem[minerals_stock] = 2;
     app.machine.mem[p + 51] = 7; // PilotMineralLife
     app.machine.mem[p + 40] = 0; // PilotFreeCargo
     app.machine.mem[p + 20..p + 22].copy_from_slice(&1000u16.to_le_bytes());
@@ -73,17 +75,52 @@ fn f8_mineral_life_sale_uses_quantity_dialog() {
     app.key_event(KeyCode::ArrowLeft, true, false);
     assert!(app.market.mineral_sale_open(), "← не открыл диалог");
     assert_eq!(app.market.mineral_sale().unwrap().amount, 0);
+    assert_eq!(
+        app.market.mineral_sale().unwrap().selection,
+        market::MineralSaleSelection::Amount
+    );
     assert_eq!(app.machine.mem[minerals], 7, "минералы продались сразу");
 
-    // 0 → 3 → 4 → 3: вправо ниже трёх не опускает.
+    // 0 → 3 → 4, затем вправо 4 → 3 → 0: ничего не продаём.
     app.key_event(KeyCode::ArrowLeft, true, false);
     app.key_event(KeyCode::ArrowLeft, true, false);
     assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
     app.key_event(KeyCode::ArrowRight, true, false);
     assert_eq!(app.market.mineral_sale().unwrap().amount, 3);
+    app.key_event(KeyCode::ArrowRight, true, false);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 0);
 
-    // Отмена нижней кнопкой не меняет трюм и деньги.
+    // Удержание влево останавливается, когда остаётся три тонны.
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    app.key_event(KeyCode::ArrowLeft, true, true);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
+    app.key_event(KeyCode::ArrowLeft, true, true);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
+
+    // На пункте Sell стрелки влево/вправо количество не меняют.
     app.key_event(KeyCode::ArrowDown, true, false);
+    assert_eq!(
+        app.market.mineral_sale().unwrap().selection,
+        market::MineralSaleSelection::Sell
+    );
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
+    app.key_event(KeyCode::ArrowUp, true, false);
+
+    // Отпустили и нажали снова — продаётся вся колония.
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 7);
+    // На пункте количества Enter ничего не делает.
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(app.market.mineral_sale_open());
+
+    // Отмена нижним пунктом не меняет трюм и деньги.
+    app.key_event(KeyCode::ArrowDown, true, false);
+    app.key_event(KeyCode::ArrowDown, true, false);
+    assert_eq!(
+        app.market.mineral_sale().unwrap().selection,
+        market::MineralSaleSelection::Cancel
+    );
     app.key_event(KeyCode::Enter, true, false);
     assert!(
         !app.market.mineral_sale_open(),
@@ -95,16 +132,23 @@ fn f8_mineral_life_sale_uses_quantity_dialog() {
         1000
     );
 
-    // Повторно: ← открывает, ещё три ← дают 7, Enter продаёт всю колонию.
-    for _ in 0..4 {
-        app.key_event(KeyCode::ArrowLeft, true, false);
-    }
+    // Повторно: ← открывает, удержание останавливается на 4, новое нажатие
+    // даёт 7, Enter на пункте Sell продаёт всю колонию.
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    app.key_event(KeyCode::ArrowLeft, true, true);
+    app.key_event(KeyCode::ArrowLeft, true, true);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
+    app.key_event(KeyCode::ArrowLeft, true, false);
     assert_eq!(app.market.mineral_sale().unwrap().amount, 7);
+    app.key_event(KeyCode::ArrowDown, true, false);
     app.key_event(KeyCode::Enter, true, false);
     assert!(!app.market.mineral_sale_open());
     assert_eq!(app.machine.mem[minerals], 0);
     assert_eq!(app.machine.mem[p + 40], 7);
     assert_eq!(app.machine.mem[p + 51], 0xFF);
+    // Проданная Mineral Life исчезает, не пополняя склад станции.
+    assert_eq!(app.machine.mem[minerals_stock], 2);
     let cash = 1000u32 + 7 * 10_000;
     assert_eq!(
         u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),

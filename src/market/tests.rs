@@ -285,15 +285,21 @@ fn mineral_life_sale_skips_quantities_that_leave_less_than_three() {
     assert_eq!(allowed_amounts(7), vec![3, 4, 7]);
     assert_eq!(allowed_amounts(8), vec![3, 4, 5, 8]);
 
-    assert_eq!(next_amount(7, 0), 3);
-    assert_eq!(next_amount(7, 3), 4);
-    assert_eq!(next_amount(7, 4), 7);
-    assert_eq!(next_amount(7, 7), 7);
+    assert_eq!(next_amount(7, 0, false), 3);
+    assert_eq!(next_amount(7, 3, false), 4);
+    assert_eq!(next_amount(7, 4, false), 7);
+    assert_eq!(next_amount(7, 7, false), 7);
+
+    // Удержание останавливается на трёх оставшихся тоннах; чтобы продать их,
+    // кнопку нужно отпустить и нажать снова.
+    assert_eq!(next_amount(7, 3, true), 4);
+    assert_eq!(next_amount(7, 4, true), 4);
+    assert_eq!(next_amount(7, 7, true), 7);
 
     assert_eq!(prev_amount(7, 0), 0);
     assert_eq!(prev_amount(7, 7), 4);
     assert_eq!(prev_amount(7, 4), 3);
-    assert_eq!(prev_amount(7, 3), 3);
+    assert_eq!(prev_amount(7, 3), 0);
 }
 
 /// Продажа Mineral Life открывается только по `←` на строке Minerals, кнопка
@@ -319,31 +325,35 @@ fn mineral_life_sale_dialog_sells_selected_amount() {
         Some(MineralSale {
             total: 7,
             amount: 0,
-            button: MineralSaleButton::Sell,
+            selection: MineralSaleSelection::Amount,
         })
     );
     assert_eq!(mem[PILOT as usize + OFF_CARGO + MINERALS_INDEX], 7);
     assert_eq!(cash(&mem), 100);
 
-    // Без выбранного количества кнопка Sell ничего не продаёт.
+    // Без выбранного количества подтверждение пункта количества ничего не
+    // продаёт.
     market.confirm_mineral_sale(&mut mem, true);
     assert!(market.mineral_sale_open());
     assert_eq!(mem[PILOT as usize + OFF_CARGO + MINERALS_INDEX], 7);
     assert_eq!(cash(&mem), 100);
 
     // 0 → 3 → 4 → 7: три нажатия влево.
-    market.mineral_sale_increase();
+    market.mineral_sale_increase(false);
     assert_eq!(market.mineral_sale().unwrap().amount, 3);
-    market.mineral_sale_increase();
+    market.mineral_sale_increase(false);
     assert_eq!(market.mineral_sale().unwrap().amount, 4);
-    market.mineral_sale_increase();
+    market.mineral_sale_increase(false);
     assert_eq!(market.mineral_sale().unwrap().amount, 7);
 
+    // Продажа выполняется только выбранным пунктом Sell.
+    market.move_mineral_sale_selection(1);
     market.confirm_mineral_sale(&mut mem, true);
     assert!(!market.mineral_sale_open());
     assert_eq!(mem[PILOT as usize + OFF_CARGO + MINERALS_INDEX], 0);
     assert_eq!(mem[PILOT as usize + OFF_FREE_CARGO], 7);
-    assert_eq!(mem[ADDR_QUANTITY + MINERALS_INDEX], 9);
+    // Проданная Mineral Life исчезает, а не попадает на склад станции.
+    assert_eq!(mem[ADDR_QUANTITY + MINERALS_INDEX], 2);
     assert_eq!(cash(&mem), 100 + 7 * 10_000);
     // Вся колония продана: `sub_D5B4` считает её погибшей.
     assert_eq!(mem[PILOT as usize + OFF_MINERAL_LIFE], 0xFF);
@@ -351,7 +361,7 @@ fn mineral_life_sale_dialog_sells_selected_amount() {
 }
 
 /// Частичная продажа, после которой остаётся не меньше трёх тонн, сохраняет
-/// колонию живой. Стрелка вправо не опускает количество ниже трёх.
+/// колонию живой. Стрелка вправо опускает количество до нуля.
 #[test]
 fn mineral_life_partial_sale_keeps_colony_alive() {
     let mut mem = vec![0u8; 0x10000];
@@ -365,18 +375,27 @@ fn mineral_life_partial_sale_keeps_colony_alive() {
     market.move_selection(MINERALS_INDEX as i32);
     market.sell(&mut mem, true);
 
-    market.mineral_sale_increase();
+    market.mineral_sale_increase(false);
+    assert_eq!(market.mineral_sale().unwrap().amount, 3);
+    // Вправо опускает количество до нуля.
+    market.mineral_sale_decrease();
+    assert_eq!(market.mineral_sale().unwrap().amount, 0);
+    // На других пунктах влево/вправо количество не меняют.
+    market.mineral_sale_increase(false);
+    market.move_mineral_sale_selection(1);
+    market.mineral_sale_increase(false);
     market.mineral_sale_decrease();
     assert_eq!(market.mineral_sale().unwrap().amount, 3);
     market.confirm_mineral_sale(&mut mem, true);
 
     assert_eq!(mem[PILOT as usize + OFF_CARGO + MINERALS_INDEX], 4);
     assert_eq!(mem[PILOT as usize + OFF_FREE_CARGO], 6);
+    assert_eq!(mem[ADDR_QUANTITY + MINERALS_INDEX], 0);
     assert_eq!(cash(&mem), 100 + 3 * 10_000);
     assert_eq!(mem[PILOT as usize + OFF_MINERAL_LIFE], 7);
 }
 
-/// Кнопка `Cancel sale` закрывает диалог и не меняет ни груз, ни деньги.
+/// Пункт `Cancel sale` закрывает диалог и не меняет ни груз, ни деньги.
 #[test]
 fn mineral_life_sale_can_be_cancelled() {
     let mut mem = vec![0u8; 0x10000];
@@ -389,11 +408,11 @@ fn mineral_life_sale_can_be_cancelled() {
     market.enable(&mem, KLADOV_MARKET, true, "Lave");
     market.move_selection(MINERALS_INDEX as i32);
     market.sell(&mut mem, true);
-    market.mineral_sale_increase();
-    market.toggle_mineral_sale_button();
+    market.mineral_sale_increase(false);
+    market.move_mineral_sale_selection(2);
     assert_eq!(
-        market.mineral_sale().unwrap().button,
-        MineralSaleButton::Cancel
+        market.mineral_sale().unwrap().selection,
+        MineralSaleSelection::Cancel
     );
     market.confirm_mineral_sale(&mut mem, true);
 

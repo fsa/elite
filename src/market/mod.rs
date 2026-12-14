@@ -137,9 +137,11 @@ pub struct Info {
     pub cash_tenths: u32,
 }
 
-/// Кнопки нижнего ряда диалога продажи Mineral Life.
+/// Пункты вертикального диалога продажи Mineral Life: количество, продажа и
+/// отмена. Выбор перемещается стрелками вверх/вниз.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MineralSaleButton {
+pub enum MineralSaleSelection {
+    Amount,
     Sell,
     Cancel,
 }
@@ -154,10 +156,10 @@ pub enum MineralSaleButton {
 pub struct MineralSale {
     /// Всего Mineral Life в трюме при открытии диалога.
     pub total: u8,
-    /// Сколько выбрано к продаже; `0` — количество ещё не выбрано.
+    /// Сколько выбрано к продаже; `0` — ничего не продаём.
     pub amount: u8,
-    /// Кнопка, выбранная в нижнем ряду диалога.
-    pub button: MineralSaleButton,
+    /// Выбранный пункт диалога.
+    pub selection: MineralSaleSelection,
 }
 
 /// Состояние и отрисовка нативного экрана рынка.
@@ -291,50 +293,65 @@ impl Market {
         self.mineral_sale = Some(MineralSale {
             total,
             amount: 0,
-            button: MineralSaleButton::Sell,
+            selection: MineralSaleSelection::Amount,
         });
         true
     }
 
-    /// Увеличить продаваемое количество (`←`). Останавливается на трёх
-    /// оставшихся тоннах, затем предлагает продать всю колонию.
-    pub fn mineral_sale_increase(&mut self) {
+    /// Увеличить продаваемое количество (`←`), когда выбран пункт количества.
+    ///
+    /// `held` — клавишу удерживают (автоповтор). Удержание останавливается,
+    /// когда в трюме остаётся ровно три тонны: чтобы продать их, кнопку нужно
+    /// отпустить и нажать снова.
+    pub fn mineral_sale_increase(&mut self, held: bool) {
         let Some(sale) = self.mineral_sale.as_mut() else {
             return;
         };
-        sale.amount = next_amount(sale.total, sale.amount);
+        if sale.selection != MineralSaleSelection::Amount {
+            return;
+        }
+        sale.amount = next_amount(sale.total, sale.amount, held);
     }
 
-    /// Уменьшить продаваемое количество (`→`). Меньше трёх тонн продать
-    /// нельзя, поэтому счётчик останавливается на трёх.
+    /// Уменьшить продаваемое количество (`→`) вплоть до нуля, когда выбран
+    /// пункт количества.
     pub fn mineral_sale_decrease(&mut self) {
         let Some(sale) = self.mineral_sale.as_mut() else {
             return;
         };
+        if sale.selection != MineralSaleSelection::Amount {
+            return;
+        }
         sale.amount = prev_amount(sale.total, sale.amount);
     }
 
-    /// Переключить выбранную нижнюю кнопку (`↑`/`↓`).
-    pub fn toggle_mineral_sale_button(&mut self) {
+    /// Переместить выбор по вертикальному списку диалога (`↑`/`↓`).
+    pub fn move_mineral_sale_selection(&mut self, delta: i32) {
         let Some(sale) = self.mineral_sale.as_mut() else {
             return;
         };
-        sale.button = match sale.button {
-            MineralSaleButton::Sell => MineralSaleButton::Cancel,
-            MineralSaleButton::Cancel => MineralSaleButton::Sell,
+        let index = match sale.selection {
+            MineralSaleSelection::Amount => 0,
+            MineralSaleSelection::Sell => 1,
+            MineralSaleSelection::Cancel => 2,
+        };
+        sale.selection = match (index + delta).clamp(0, 2) {
+            0 => MineralSaleSelection::Amount,
+            1 => MineralSaleSelection::Sell,
+            _ => MineralSaleSelection::Cancel,
         };
     }
 
-    /// Подтвердить диалог выбранной кнопкой (`Enter`).
+    /// Подтвердить диалог выбранным пунктом (`Enter`).
     pub fn confirm_mineral_sale(&mut self, mem: &mut [u8], docked: bool) {
         let Some(sale) = self.mineral_sale else {
             return;
         };
-        if sale.button == MineralSaleButton::Cancel {
-            self.mineral_sale = None;
-            return;
+        match sale.selection {
+            MineralSaleSelection::Amount => {}
+            MineralSaleSelection::Cancel => self.mineral_sale = None,
+            MineralSaleSelection::Sell => self.sell_mineral_life(mem, sale, docked),
         }
-        self.sell_mineral_life(mem, sale, docked);
     }
 
     /// Закрыть диалог без продажи (`Esc`).
@@ -365,11 +382,10 @@ impl Market {
         }
         mem[cargo] -= sale.amount;
         mem[pilot + OFF_FREE_CARGO] = mem[pilot + OFF_FREE_CARGO].saturating_add(sale.amount);
-        let stock = self.layout.quantities + MINERALS_INDEX;
-        mem[stock] = mem[stock].saturating_add(sale.amount);
         let cash =
             read_cash(mem, pilot).saturating_add(sale.amount as u32 * MINERAL_LIFE_PRICE_TENTHS);
         write_cash(mem, pilot, cash);
+        // Проданная Mineral Life исчезает: на склад станции она не попадает.
         // `sub_D5B4`: меньше трёх тонн — колония погибает. Продажа всей
         // колонии тоже оставляет пустой трюм, поэтому жизнь больше не
         // восстановится до выполнения первой миссии.
@@ -493,18 +509,24 @@ fn allowed_amounts(total: u8) -> Vec<u8> {
 }
 
 /// Следующее допустимое количество при нажатии влево.
-fn next_amount(total: u8, amount: u8) -> u8 {
+///
+/// При удержании (`held`) переход к продаже всей колонии блокируется, пока в
+/// трюме остаётся ровно три тонны: отпустив и нажав кнопку снова, игрок может
+/// продать и их.
+fn next_amount(total: u8, amount: u8, held: bool) -> u8 {
+    if held && amount != 0 && total > 3 && total - amount == 3 {
+        return amount;
+    }
     let allowed = allowed_amounts(total);
     allowed
         .iter()
         .copied()
         .find(|&value| value > amount)
-        .or_else(|| allowed.last().copied())
-        .unwrap_or(0)
+        .unwrap_or(amount)
 }
 
 /// Предыдущее допустимое количество при нажатии вправо. Ноль остаётся
-/// нулём: сначала количество выбирается стрелкой влево.
+/// нулём: ничего не продаём.
 fn prev_amount(total: u8, amount: u8) -> u8 {
     if amount == 0 {
         return 0;
@@ -515,7 +537,6 @@ fn prev_amount(total: u8, amount: u8) -> u8 {
         .copied()
         .rev()
         .find(|&value| value < amount)
-        .or_else(|| allowed.first().copied())
         .unwrap_or(0)
 }
 
