@@ -53,6 +53,12 @@ const OFF_CARGO: usize = 23;
 const OFF_FREE_CARGO: usize = 40;
 /// `PilotExtWeapon`: бит 5 запрещает торговлю (в трюме десант/беженцы).
 const OFF_EXT_WEAPON: usize = 92;
+/// `PilotMineralLife`: `0` — колонии нет, `0xFF` — погибла.
+const OFF_MINERAL_LIFE: usize = 51;
+/// Индекс `Minerals` в таблице товаров.
+const MINERALS_INDEX: usize = 12;
+/// Цена одной тонны Mineral Life в десятых кредита (1000 Cr).
+const MINERAL_LIFE_PRICE_TENTHS: u32 = 10_000;
 /// Максимум, который можно записать в две ячейки денег (`cash2*10000+cash1`).
 const MAX_CASH_TENTHS: u32 = 65535 * 10000 + 9999;
 
@@ -131,6 +137,29 @@ pub struct Info {
     pub cash_tenths: u32,
 }
 
+/// Кнопки нижнего ряда диалога продажи Mineral Life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MineralSaleButton {
+    Sell,
+    Cancel,
+}
+
+/// Состояние диалога выбора количества Mineral Life к продаже.
+///
+/// Original продаёт минеральную жизнь партиями не меньше трёх тонн
+/// (`sub_D5B4`): если в трюме остаётся меньше трёх тонн, колония гибнет.
+/// Поэтому допустимы либо партии, после которых остаётся не меньше трёх
+/// тонн, либо продажа всей колонии целиком.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MineralSale {
+    /// Всего Mineral Life в трюме при открытии диалога.
+    pub total: u8,
+    /// Сколько выбрано к продаже; `0` — количество ещё не выбрано.
+    pub amount: u8,
+    /// Кнопка, выбранная в нижнем ряду диалога.
+    pub button: MineralSaleButton,
+}
+
 /// Состояние и отрисовка нативного экрана рынка.
 pub struct Market {
     /// Включён ли нативный показ рынка (альтернатива оригинальному экрану `K`).
@@ -147,6 +176,8 @@ pub struct Market {
     /// Имя текущей системы из централизованного состояния игры — слева в
     /// заголовке (`LAVE MARKET PRICES`).
     system: String,
+    /// Открытый диалог продажи Mineral Life.
+    mineral_sale: Option<MineralSale>,
 }
 
 impl Default for Market {
@@ -166,6 +197,7 @@ impl Market {
             notice: None,
             docked: false,
             system: String::new(),
+            mineral_sale: None,
         }
     }
 
@@ -191,6 +223,7 @@ impl Market {
     pub fn enable(&mut self, mem: &[u8], layout: MarketLayout, docked: bool, system: &str) {
         self.cursor = 0;
         self.notice = None;
+        self.mineral_sale = None;
         self.refresh(mem, layout, docked, system);
         self.native = true;
     }
@@ -198,6 +231,7 @@ impl Market {
     /// Выключить нативный показ.
     pub fn disable(&mut self) {
         self.native = false;
+        self.mineral_sale = None;
     }
 
     /// Сдвинуть выбор по списку товаров стрелками вверх/вниз.
@@ -215,8 +249,137 @@ impl Market {
     }
 
     /// Продать одну единицу выбранного товара (`←`).
+    ///
+    /// Если выбраны `Minerals`, а в трюме живая минеральная жизнь, вместо
+    /// обычной продажи открывается диалог выбора количества.
     pub fn sell(&mut self, mem: &mut [u8], docked: bool) {
+        if self.mineral_sale.is_some() {
+            return;
+        }
+        if self.try_open_mineral_sale(mem, docked) {
+            return;
+        }
         self.trade(mem, false, docked);
+    }
+
+    /// Открыт ли диалог выбора количества Mineral Life.
+    pub fn mineral_sale_open(&self) -> bool {
+        self.mineral_sale.is_some()
+    }
+
+    /// Текущее состояние диалога продажи Mineral Life.
+    pub fn mineral_sale(&self) -> Option<MineralSale> {
+        self.mineral_sale
+    }
+
+    /// Можно ли сейчас продавать минеральную жизнь, а не обычные `Minerals`.
+    pub fn mineral_life_sale_available(&self, mem: &[u8], docked: bool) -> bool {
+        docked
+            && self.cursor == MINERALS_INDEX
+            && !passengers_block_trade(mem, self.layout.pilot as usize)
+            && mineral_life_alive(mem, self.layout.pilot as usize)
+    }
+
+    /// Открыть диалог продажи Mineral Life. Возвращает `false`, если выбран
+    /// другой товар или колонии в трюме нет.
+    pub fn try_open_mineral_sale(&mut self, mem: &[u8], docked: bool) -> bool {
+        if self.mineral_sale.is_some() || !self.mineral_life_sale_available(mem, docked) {
+            return false;
+        }
+        let cargo = self.layout.pilot as usize + OFF_CARGO + MINERALS_INDEX;
+        let total = mem.get(cargo).copied().unwrap_or(0);
+        self.mineral_sale = Some(MineralSale {
+            total,
+            amount: 0,
+            button: MineralSaleButton::Sell,
+        });
+        true
+    }
+
+    /// Увеличить продаваемое количество (`←`). Останавливается на трёх
+    /// оставшихся тоннах, затем предлагает продать всю колонию.
+    pub fn mineral_sale_increase(&mut self) {
+        let Some(sale) = self.mineral_sale.as_mut() else {
+            return;
+        };
+        sale.amount = next_amount(sale.total, sale.amount);
+    }
+
+    /// Уменьшить продаваемое количество (`→`). Меньше трёх тонн продать
+    /// нельзя, поэтому счётчик останавливается на трёх.
+    pub fn mineral_sale_decrease(&mut self) {
+        let Some(sale) = self.mineral_sale.as_mut() else {
+            return;
+        };
+        sale.amount = prev_amount(sale.total, sale.amount);
+    }
+
+    /// Переключить выбранную нижнюю кнопку (`↑`/`↓`).
+    pub fn toggle_mineral_sale_button(&mut self) {
+        let Some(sale) = self.mineral_sale.as_mut() else {
+            return;
+        };
+        sale.button = match sale.button {
+            MineralSaleButton::Sell => MineralSaleButton::Cancel,
+            MineralSaleButton::Cancel => MineralSaleButton::Sell,
+        };
+    }
+
+    /// Подтвердить диалог выбранной кнопкой (`Enter`).
+    pub fn confirm_mineral_sale(&mut self, mem: &mut [u8], docked: bool) {
+        let Some(sale) = self.mineral_sale else {
+            return;
+        };
+        if sale.button == MineralSaleButton::Cancel {
+            self.mineral_sale = None;
+            return;
+        }
+        self.sell_mineral_life(mem, sale, docked);
+    }
+
+    /// Закрыть диалог без продажи (`Esc`).
+    pub fn cancel_mineral_sale(&mut self) {
+        self.mineral_sale = None;
+    }
+
+    /// Продать выбранное количество Mineral Life по 1000 Cr за тонну.
+    fn sell_mineral_life(&mut self, mem: &mut [u8], sale: MineralSale, docked: bool) {
+        self.docked = docked;
+        if !docked {
+            self.notice = Some("DOCK AT A STATION TO TRADE".into());
+            return;
+        }
+        let pilot = self.layout.pilot as usize;
+        if passengers_block_trade(mem, pilot) {
+            self.notice = Some("PASSENGERS ON BOARD - NO TRADE".into());
+            return;
+        }
+        let cargo = pilot + OFF_CARGO + MINERALS_INDEX;
+        let available = mem.get(cargo).copied().unwrap_or(0);
+        let left = available.saturating_sub(sale.amount);
+        // Продать меньше трёх тонн нельзя, а после продажи в трюме должно
+        // остаться либо не меньше трёх тонн, либо ничего (`sub_D5B4`).
+        if sale.amount < 3 || sale.amount > available || (left != 0 && left < 3) {
+            self.notice = Some("CHOOSE A QUANTITY".into());
+            return;
+        }
+        mem[cargo] -= sale.amount;
+        mem[pilot + OFF_FREE_CARGO] = mem[pilot + OFF_FREE_CARGO].saturating_add(sale.amount);
+        let stock = self.layout.quantities + MINERALS_INDEX;
+        mem[stock] = mem[stock].saturating_add(sale.amount);
+        let cash =
+            read_cash(mem, pilot).saturating_add(sale.amount as u32 * MINERAL_LIFE_PRICE_TENTHS);
+        write_cash(mem, pilot, cash);
+        // `sub_D5B4`: меньше трёх тонн — колония погибает. Продажа всей
+        // колонии тоже оставляет пустой трюм, поэтому жизнь больше не
+        // восстановится до выполнения первой миссии.
+        if mem[cargo] < 3 {
+            mem[pilot + OFF_MINERAL_LIFE] = 0xFF;
+        }
+        self.notice = Some(format!("SOLD {} MINERAL LIFE", sale.amount));
+        self.mineral_sale = None;
+        let system = self.system.clone();
+        self.refresh(mem, self.layout, docked, &system);
     }
 
     /// Совершить сделку с выбранной строкой. Изменения пишутся прямо в живой
@@ -298,6 +461,62 @@ impl Market {
     pub fn draw(&self, hd: &mut Frame, font: &[u8; crate::font::ZX_FONT_LEN]) {
         draw::draw(hd, font, self);
     }
+}
+
+/// Жива ли минеральная жизнь в трюме (`sub_D5B4`). `PilotMineralLife`
+/// ненулевой и не `0xFF`, а минералов не меньше трёх тонн.
+fn mineral_life_alive(mem: &[u8], pilot: usize) -> bool {
+    let life = mem.get(pilot + OFF_MINERAL_LIFE).copied().unwrap_or(0);
+    let minerals = mem
+        .get(pilot + OFF_CARGO + MINERALS_INDEX)
+        .copied()
+        .unwrap_or(0);
+    life != 0 && life != 0xFF && minerals >= 3
+}
+
+/// В трюме десант/беженцы: бит 5 `PilotExtWeapon` запрещает торговлю.
+fn passengers_block_trade(mem: &[u8], pilot: usize) -> bool {
+    mem.get(pilot + OFF_EXT_WEAPON).copied().unwrap_or(0) & 0x20 != 0
+}
+
+/// Допустимые количества Mineral Life к продаже из `total` тонн.
+///
+/// После продажи в трюме должно остаться либо не меньше трёх тонн, либо
+/// ничего (`sub_D5B4`). Например, из семи тонн можно продать 3, 4 или 7.
+fn allowed_amounts(total: u8) -> Vec<u8> {
+    (3..=total)
+        .filter(|&amount| {
+            let left = total - amount;
+            left == 0 || left >= 3
+        })
+        .collect()
+}
+
+/// Следующее допустимое количество при нажатии влево.
+fn next_amount(total: u8, amount: u8) -> u8 {
+    let allowed = allowed_amounts(total);
+    allowed
+        .iter()
+        .copied()
+        .find(|&value| value > amount)
+        .or_else(|| allowed.last().copied())
+        .unwrap_or(0)
+}
+
+/// Предыдущее допустимое количество при нажатии вправо. Ноль остаётся
+/// нулём: сначала количество выбирается стрелкой влево.
+fn prev_amount(total: u8, amount: u8) -> u8 {
+    if amount == 0 {
+        return 0;
+    }
+    let allowed = allowed_amounts(total);
+    allowed
+        .iter()
+        .copied()
+        .rev()
+        .find(|&value| value < amount)
+        .or_else(|| allowed.first().copied())
+        .unwrap_or(0)
 }
 
 /// Прочитать данные рынка из памяти.

@@ -152,7 +152,11 @@ pub(super) fn draw(hd: &mut Frame, font: &[u8; crate::font::ZX_FONT_LEN], market
     // независимо от длины суммы. Масштаб шрифта считается от высоты окна,
     // поэтому длинная подсказка может не поместиться в рамку: в этом случае
     // уменьшаем только нижнюю строку, сохраняя её нижнюю границу.
-    let fields = status_fields(info.cash_tenths, market.docked);
+    // Пока открыт диалог Mineral Life, его кнопки заменяют подсказки рынка.
+    let fields = status_fields(
+        info.cash_tenths,
+        market.docked && market.mineral_sale.is_none(),
+    );
     let chars: i32 = fields
         .iter()
         .map(|f| (f.name.chars().count() + f.value.chars().count() + 2) as i32)
@@ -174,7 +178,113 @@ pub(super) fn draw(hd: &mut Frame, font: &[u8; crate::font::ZX_FONT_LEN], market
     }
     hd.clear_clip();
 
+    if let Some(sale) = market.mineral_sale {
+        draw_mineral_sale(hd, font, &l, sale);
+    }
+
     draw_screen_frame(hd, &l);
+}
+
+/// Диалог продажи Mineral Life поверх таблицы цен.
+///
+/// Показывает выбранное количество, цену за тонну и итоговую сумму, а внизу —
+/// две кнопки: `Sell` и `Cancel sale`. Количество меняется стрелками влево и
+/// вправо, кнопка выбирается стрелками вверх/вниз, подтверждение — `Enter`.
+fn draw_mineral_sale(
+    hd: &mut Frame,
+    font: &[u8; crate::font::ZX_FONT_LEN],
+    l: &Layout,
+    sale: MineralSale,
+) {
+    let ts = l.text;
+    let ch = 8 * ts as i32;
+    let amount = sale.amount as u32;
+    let total_tenths = amount * 10_000;
+    let total = format!("{}.{} Cr", total_tenths / 10, total_tenths % 10);
+    let in_hold = format!("In hold: {}t", sale.total);
+    let quantity = if sale.amount == 0 {
+        "Sell: 0t".to_string()
+    } else {
+        format!("Sell: {}t", sale.amount)
+    };
+    let lines = [
+        "Mineral Life".to_string(),
+        in_hold,
+        quantity,
+        "Price: 1000.0 Cr per tonne".to_string(),
+        format!("Total: {total}"),
+    ];
+    let hint1 = "Left: More  Right: Less";
+    let hint2 = "Up/Down: Button  Enter: Confirm";
+    let hint3 = "Esc: Cancel";
+    let sell = "Sell";
+    let cancel = "Cancel sale";
+    let button_chars = sell.chars().count() + cancel.chars().count() + 6;
+
+    let chars = lines
+        .iter()
+        .map(|line| line.chars().count())
+        .chain([
+            hint1.chars().count(),
+            hint2.chars().count(),
+            hint3.chars().count(),
+            button_chars,
+        ])
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let box_w = ((chars as i32 + 4) * ch).min(hd.width as i32 - 2 * (l.margin + l.frame));
+    // Строки диалога, нижний ряд кнопок и три строки подсказок; сверху и снизу
+    // остаётся по строке отступа до рамки.
+    let box_h = (lines.len() as i32 + 9) * l.line;
+    let x = ((hd.width as i32 - box_w) / 2).max(l.margin + l.frame);
+    let y = ((hd.height as i32 - box_h) / 2).max(l.margin + l.frame);
+    let w = box_w.max(1) as usize;
+    let h = box_h.max(1) as usize;
+    let border = l.frame.clamp(1, 4);
+
+    hd.fill_rect(x, y, w, h, BG);
+    hd.fill_rect(x, y, w, border as usize, FRAME);
+    hd.fill_rect(x, y + box_h - border, w, border as usize, FRAME);
+    hd.fill_rect(x, y, border as usize, h, FRAME);
+    hd.fill_rect(x + box_w - border, y, border as usize, h, FRAME);
+
+    let mut ty = y + 2 * l.line;
+    for (i, line) in lines.iter().enumerate() {
+        // Заголовок и количество выделены белым, остальные строки — голубым.
+        let color = if i == 0 || i == 2 { VALUE } else { LABEL };
+        hd.draw_text(font, x + 2 * ch, ty, line, color, ts);
+        ty += l.line;
+    }
+
+    // Нижний ряд: две кнопки с подсветкой выбранной.
+    ty += l.line;
+    let button_w = |text: &str| (text.chars().count() as i32 + 2) * ch;
+    let mut bx = x + 2 * ch;
+    for (text, selected) in [
+        (sell, sale.button == MineralSaleButton::Sell),
+        (cancel, sale.button == MineralSaleButton::Cancel),
+    ] {
+        let bw = button_w(text);
+        if selected {
+            hd.fill_rect(
+                bx - ch,
+                ty - (l.line / 4),
+                bw as usize,
+                (l.line + l.line / 2) as usize,
+                SELECT_BG,
+            );
+        }
+        hd.draw_text(font, bx, ty, text, if selected { VALUE } else { LABEL }, ts);
+        bx += bw + ch;
+    }
+
+    ty += 2 * l.line;
+    hd.draw_text(font, x + 2 * ch, ty, hint1, LABEL, ts);
+    ty += l.line;
+    hd.draw_text(font, x + 2 * ch, ty, hint2, LABEL, ts);
+    ty += l.line;
+    hd.draw_text(font, x + 2 * ch, ty, hint3, LABEL, ts);
 }
 
 /// Поле нижней строки: имя до двоеточия и двоеточие со значением рисуются

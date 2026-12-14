@@ -46,6 +46,75 @@ fn f8_market_trades_with_arrows() {
     assert_eq!(app.machine.kempston, 0);
 }
 
+/// Продажа Minerals при живой минеральной жизни идёт через отдельный диалог:
+/// `←` открывает его и увеличивает количество, `→` уменьшает (не ниже трёх),
+/// `↑`/`↓` выбирают нижнюю кнопку, `Enter` подтверждает, `Esc` отменяет.
+#[test]
+fn f8_mineral_life_sale_uses_quantity_dialog() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.intro_seen = false;
+    app.machine.mem[flight::Z80_IND_DANGER] = 0;
+    app.machine.mem[flight::Z80_WHAT_ON_SCREEN] = flight::Z80_SCREEN_MARKET;
+
+    let layout = market::KLADOV_MARKET;
+    let p = layout.pilot as usize;
+    let minerals = p + 23 + 12; // PilotCargo + индекс Minerals
+    app.machine.mem[minerals] = 7;
+    app.machine.mem[p + 51] = 7; // PilotMineralLife
+    app.machine.mem[p + 40] = 0; // PilotFreeCargo
+    app.machine.mem[p + 20..p + 22].copy_from_slice(&1000u16.to_le_bytes());
+    app.machine.mem[p + 18..p + 20].copy_from_slice(&0u16.to_le_bytes());
+
+    app.key_event(KeyCode::F8, true, false);
+    assert!(app.market.native, "F8 не открыл рынок");
+    app.market.move_selection(12);
+
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    assert!(app.market.mineral_sale_open(), "← не открыл диалог");
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 0);
+    assert_eq!(app.machine.mem[minerals], 7, "минералы продались сразу");
+
+    // 0 → 3 → 4 → 3: вправо ниже трёх не опускает.
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    app.key_event(KeyCode::ArrowLeft, true, false);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 4);
+    app.key_event(KeyCode::ArrowRight, true, false);
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 3);
+
+    // Отмена нижней кнопкой не меняет трюм и деньги.
+    app.key_event(KeyCode::ArrowDown, true, false);
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(
+        !app.market.mineral_sale_open(),
+        "Cancel sale не закрыл диалог"
+    );
+    assert_eq!(app.machine.mem[minerals], 7);
+    assert_eq!(
+        u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),
+        1000
+    );
+
+    // Повторно: ← открывает, ещё три ← дают 7, Enter продаёт всю колонию.
+    for _ in 0..4 {
+        app.key_event(KeyCode::ArrowLeft, true, false);
+    }
+    assert_eq!(app.market.mineral_sale().unwrap().amount, 7);
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(!app.market.mineral_sale_open());
+    assert_eq!(app.machine.mem[minerals], 0);
+    assert_eq!(app.machine.mem[p + 40], 7);
+    assert_eq!(app.machine.mem[p + 51], 0xFF);
+    assert_eq!(
+        u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),
+        (1000 + 7 * 10_000) % 10_000
+    );
+    assert_eq!(
+        u16::from_le_bytes([app.machine.mem[p + 18], app.machine.mem[p + 19]]),
+        (1000 + 7 * 10_000) / 10_000
+    );
+}
+
 /// В полёте F8 показывает цены нативно поверх симуляции, но стрелки не
 /// торгуют: экран остаётся только для просмотра, а ввод уходит эмулятору.
 #[test]

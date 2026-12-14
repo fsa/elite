@@ -1081,6 +1081,9 @@ impl App<'_> {
         {
             return false;
         }
+        if self.market.mineral_sale_open() {
+            return self.handle_mineral_sale_keys(code);
+        }
         let trade = match code {
             KeyCode::ArrowUp => Some((-1, false)),
             KeyCode::ArrowDown => Some((1, false)),
@@ -1093,6 +1096,14 @@ impl App<'_> {
                 || flight::z80_is_docked(&self.machine.mem);
             if delta != 0 {
                 self.market.move_selection(delta);
+            } else if !buy
+                && self
+                    .market
+                    .mineral_life_sale_available(&self.machine.mem, docked)
+            {
+                // Живая минеральная жизнь продаётся только через отдельный
+                // диалог выбора количества.
+                self.market.sell(&mut self.machine.mem, docked);
             } else if self.station_native && self.start_market_mission(buy) {
                 // Original получит `2`/`3` и сам решит, выдаётся ли миссия.
                 // Если её нет, сеанс отменится и сделку применим нативно.
@@ -1109,6 +1120,27 @@ impl App<'_> {
             return true;
         }
         false
+    }
+
+    /// Диалог продажи Mineral Life: влево/вправо меняют количество, вверх/вниз
+    /// выбирают нижнюю кнопку, Enter подтверждает, Esc отменяет.
+    fn handle_mineral_sale_keys(&mut self, code: KeyCode) -> bool {
+        match code {
+            KeyCode::ArrowLeft => self.market.mineral_sale_increase(),
+            KeyCode::ArrowRight => self.market.mineral_sale_decrease(),
+            KeyCode::ArrowUp | KeyCode::ArrowDown => self.market.toggle_mineral_sale_button(),
+            KeyCode::Enter => {
+                let docked = self.state.is_docked()
+                    || flight::z80_is_docked(&self.machine.mem);
+                self.market
+                    .confirm_mineral_sale(&mut self.machine.mem, docked);
+            }
+            KeyCode::Escape => self.market.cancel_mineral_sale(),
+            _ => {}
+        }
+        // Пока диалог открыт, ни одна клавиша не должна уходить в Z80.
+        self.release_pressed(code);
+        true
     }
 
     /// Открытая карта забирает всё управление; Z80 при этом продолжает
