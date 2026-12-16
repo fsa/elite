@@ -270,6 +270,7 @@ impl Market {
     }
 
     /// Текущее состояние диалога продажи Mineral Life.
+    #[cfg(test)]
     pub fn mineral_sale(&self) -> Option<MineralSale> {
         self.mineral_sale
     }

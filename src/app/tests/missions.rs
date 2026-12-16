@@ -186,6 +186,7 @@ fn market_open_immediately_after_load_retries_unload() {
         status: String::new(),
         confirm_delete: false,
         confirm_overwrite: false,
+        pilot_name: None,
     }));
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);

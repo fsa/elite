@@ -816,6 +816,7 @@ mod tests {
             status: String::new(),
             confirm_delete: false,
             confirm_overwrite: false,
+            pilot_name: None,
         };
         draw_load_list(&mut frame, &list);
         let plain = frame.pixels().to_vec();
@@ -844,6 +845,7 @@ mod tests {
             status: String::new(),
             confirm_delete: false,
             confirm_overwrite: false,
+            pilot_name: None,
         };
         draw_save_choice(&mut frame, &list);
         let new_selected = frame.pixels().to_vec();

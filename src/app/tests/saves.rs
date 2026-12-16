@@ -134,6 +134,7 @@ fn intro_menu_allows_load_but_not_save() {
         status: String::new(),
         confirm_delete: false,
         confirm_overwrite: false,
+        pilot_name: None,
     }));
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
@@ -342,6 +343,7 @@ fn menu_load_from_intro_leaves_station_playable() {
         status: String::new(),
         confirm_delete: false,
         confirm_overwrite: false,
+        pilot_name: None,
     }));
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
@@ -539,6 +541,7 @@ fn load_from_native_flight_returns_to_commander_page() {
         status: String::new(),
         confirm_delete: false,
         confirm_overwrite: false,
+        pilot_name: None,
     }));
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
