@@ -75,6 +75,24 @@ pub struct LoadList {
     pub confirm_delete: bool,
     /// Идёт подтверждение перезаписи выбранной записи (`Y`/`N`/`Esc`).
     pub confirm_overwrite: bool,
+    /// Когда задан, список показывает только сохранения этого пилота и
+    /// скрывает колонку имени (она одинаковая для всех строк).
+    pub pilot_name: Option<String>,
+}
+
+/// Группа сохранений одного пилота для первого уровня загрузки.
+#[derive(Clone, Debug)]
+pub struct PilotGroup {
+    pub name: String,
+    pub entries: Vec<Entry>,
+}
+
+/// Первый уровень экрана загрузки: выбор пилота.
+#[derive(Clone, Debug)]
+pub struct PilotList {
+    pub groups: Vec<PilotGroup>,
+    pub sel: usize,
+    pub status: String,
 }
 
 /// Полноэкранный экран работы с сохранениями.
@@ -85,6 +103,8 @@ pub enum SaveScreen {
     /// Выбор: создать новое сохранение (`sel == 0`) или перезаписать
     /// существующее (`sel - 1` — индекс в `entries`).
     SaveChoice(LoadList),
+    /// Первый уровень загрузки: выбор пилота.
+    LoadPilots(PilotList),
     /// Детали выбранного сохранения поверх таблицы загрузки.
     Details(DetailsState),
 }
@@ -351,6 +371,28 @@ pub fn sorted_for_table(entries: &mut [Entry]) {
             .cmp(&a.saved_at)
             .then_with(|| a.name.cmp(&b.name))
     });
+}
+
+/// Сгруппировать записи по имени пилота для первого уровня загрузки.
+///
+/// Группы отсортированы по имени пилота, записи внутри — по времени (свежие сверху).
+pub fn group_by_pilot(entries: Vec<Entry>) -> Vec<PilotGroup> {
+    let mut groups: Vec<PilotGroup> = Vec::new();
+    for entry in entries {
+        if let Some(group) = groups.iter_mut().find(|g| g.name == entry.name) {
+            group.entries.push(entry);
+        } else {
+            groups.push(PilotGroup {
+                name: entry.name.clone(),
+                entries: vec![entry],
+            });
+        }
+    }
+    groups.sort_by(|a, b| a.name.cmp(&b.name));
+    for group in &mut groups {
+        group.entries.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
+    }
+    groups
 }
 
 /// Собрать запись из текущего блока командира с заданными метаданными.

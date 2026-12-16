@@ -1,4 +1,4 @@
-//! Полноэкранные экраны сохранения и загрузки командира.
+﻿//! Полноэкранные экраны сохранения и загрузки командира.
 //!
 //! Оформление повторяет нативные страницы игры: чёрный фон, тонкая рамка,
 //! двухцветный заголовок, голубые подписи и подсветка выбранной строки.
@@ -10,7 +10,7 @@
 
 use crate::display::Frame;
 use crate::font::ZX_FONT;
-use crate::storage::{DetailsState, Entry, LoadList, PromptField, SavePrompt};
+use crate::storage::{DetailsState, Entry, LoadList, PilotList, PromptField, SavePrompt};
 
 const BG: u32 = 0xFF00_0000;
 const FRAME: u32 = crate::cockpit::FRAME_COLOR;
@@ -232,10 +232,11 @@ fn gap(c: i32) -> i32 {
     (c * 3 / 4).max(1)
 }
 
-fn list_visible_capacity(frame: &Frame, c: i32) -> usize {
+fn list_visible_capacity(frame: &Frame, c: i32, pilot_mode: bool) -> usize {
     let x = border(c) + c;
     let header_y = row_y(x, c, 2);
-    let first_row = row_y(header_y, c, 1);
+    // В режиме пилота есть дополнительная строка "Pilot: ...".
+    let first_row = row_y(header_y, c, if pilot_mode { 2 } else { 1 });
     let footer1_y = frame.height as i32 - border(c) - 3 * c;
     let info_y = footer1_y - gap(c) - c;
     let available = (info_y - gap(c) - first_row).max(0);
@@ -244,7 +245,14 @@ fn list_visible_capacity(frame: &Frame, c: i32) -> usize {
 
 /// Сколько строк списка помещается на экран (для постраничной навигации).
 pub(crate) fn list_page_size(frame: &Frame) -> usize {
-    list_visible_capacity(frame, cell(frame))
+    // Используем более консервативную оценку (режим пилота), чтобы страница
+    // не перескакивала при смене режима.
+    list_visible_capacity(frame, cell(frame), true)
+}
+
+/// Сколько строк списка пилотов помещается на экран.
+pub(crate) fn pilot_list_page_size(frame: &Frame) -> usize {
+    list_visible_capacity(frame, cell(frame), false)
 }
 
 fn entry_info(entry: &Entry) -> (String, String, String) {
@@ -277,21 +285,44 @@ fn draw_entries_table(
     let c = cell(frame);
     let scale = (c / 8).max(1) as usize;
     let cols = columns(frame, c);
+    let pilot_mode = list.pilot_name.is_some();
     let x = draw_base(frame, c, title);
     let header_y = row_y(x, c, 2);
-    let name_x = x;
-    let comment_x = name_x + (crate::storage::NAME_LEN + 1) as i32 * c;
-    let date_x = comment_x + (crate::storage::COMMENT_LEN + 1) as i32 * c;
 
-    frame.draw_text(ZX_FONT, name_x, header_y, "Name", LABEL, scale);
-    frame.draw_text(ZX_FONT, comment_x, header_y, "Comment", LABEL, scale);
-    frame.draw_text(ZX_FONT, date_x, header_y, "Saved At", LABEL, scale);
+    // В режиме выбора сохранений конкретного пилота колонка имени скрыта,
+    // так как она одинакова для всех строк; имя пилота показывается в заголовке.
+    let (comment_x, date_x) = if pilot_mode {
+        let comment_x = x;
+        let date_x = comment_x + (crate::storage::COMMENT_LEN + 1) as i32 * c;
+        frame.draw_text(ZX_FONT, comment_x, header_y, "Comment", LABEL, scale);
+        frame.draw_text(ZX_FONT, date_x, header_y, "Saved At", LABEL, scale);
+        (comment_x, date_x)
+    } else {
+        let name_x = x;
+        let comment_x = name_x + (crate::storage::NAME_LEN + 1) as i32 * c;
+        let date_x = comment_x + (crate::storage::COMMENT_LEN + 1) as i32 * c;
+        frame.draw_text(ZX_FONT, name_x, header_y, "Name", LABEL, scale);
+        frame.draw_text(ZX_FONT, comment_x, header_y, "Comment", LABEL, scale);
+        frame.draw_text(ZX_FONT, date_x, header_y, "Saved At", LABEL, scale);
+        (comment_x, date_x)
+    };
 
-    let first_row = row_y(header_y, c, 1);
+    if let Some(name) = &list.pilot_name {
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            row_y(header_y, c, 1),
+            &format!("Pilot: {}", truncate(name, crate::storage::NAME_LEN)),
+            WHITE,
+            scale,
+        );
+    }
+
+    let first_row = row_y(header_y, c, if pilot_mode { 2 } else { 1 });
     // В экране сохранения строка «NEW SAVE» стоит перед записями каталога.
     let extra = usize::from(new_slot);
     let total_items = list.entries.len() + extra;
-    let visible = list_visible_capacity(frame, c).min(total_items.max(1));
+    let visible = list_visible_capacity(frame, c, pilot_mode).min(total_items.max(1));
     let first = if list.sel >= visible {
         list.sel + 1 - visible
     } else {
@@ -309,19 +340,25 @@ fn draw_entries_table(
         }
         let color = if selected { WHITE } else { FRAME };
         if new_slot && item == 0 {
-            frame.draw_text(ZX_FONT, name_x, y, "New Save", color, scale);
-            frame.draw_text(ZX_FONT, comment_x, y, "Create New Slot", color, scale);
+            if pilot_mode {
+                frame.draw_text(ZX_FONT, comment_x, y, "New Save", color, scale);
+            } else {
+                frame.draw_text(ZX_FONT, x, y, "New Save", color, scale);
+                frame.draw_text(ZX_FONT, comment_x, y, "Create New Slot", color, scale);
+            }
             continue;
         }
         let entry = &list.entries[item - extra];
-        frame.draw_text(
-            ZX_FONT,
-            name_x,
-            y,
-            &truncate(&entry.name, crate::storage::NAME_LEN),
-            color,
-            scale,
-        );
+        if !pilot_mode {
+            frame.draw_text(
+                ZX_FONT,
+                x,
+                y,
+                &truncate(&entry.name, crate::storage::NAME_LEN),
+                color,
+                scale,
+            );
+        }
         frame.draw_text(
             ZX_FONT,
             comment_x,
@@ -375,14 +412,96 @@ fn draw_entries_table(
 
 /// Таблица сохранений. Строки приходят уже отсортированными: свежие сверху.
 pub(crate) fn draw_load_list(frame: &mut Frame, list: &LoadList) {
+    let footer2 = if list.pilot_name.is_some() {
+        "Del: Delete  PgUp/PgDn  Esc: Back"
+    } else {
+        "Del: Delete  PgUp/PgDn  Esc: Close"
+    };
     draw_entries_table(
         frame,
         list,
         LIST_TITLE,
         "Enter: Load  E: Export  I: Import  D: Details",
-        "Del: Delete  PgUp/PgDn  Esc: Close",
+        footer2,
         false,
     );
+}
+
+/// Первый уровень загрузки: список пилотов.
+pub(crate) fn draw_pilot_list(frame: &mut Frame, pilots: &PilotList) {
+    let c = cell(frame);
+    let scale = (c / 8).max(1) as usize;
+    let cols = columns(frame, c);
+    let x = draw_base(frame, c, LIST_TITLE);
+    let header_y = row_y(x, c, 2);
+
+    frame.draw_text(ZX_FONT, x, header_y, "Pilot", LABEL, scale);
+    let saves_x = x + (crate::storage::NAME_LEN + 2) as i32 * c;
+    frame.draw_text(ZX_FONT, saves_x, header_y, "Saves", LABEL, scale);
+    let last_x = saves_x + 7 * c;
+    frame.draw_text(ZX_FONT, last_x, header_y, "Last Save", LABEL, scale);
+
+    let first_row = row_y(header_y, c, 1);
+    let total_items = pilots.groups.len();
+    // Pilot list uses the same layout capacity as normal list (no pilot name row).
+    let visible = list_visible_capacity(frame, c, false).min(total_items.max(1));
+    let first = if pilots.sel >= visible {
+        pilots.sel + 1 - visible
+    } else {
+        0
+    };
+
+    if total_items == 0 {
+        frame.draw_text(ZX_FONT, x, first_row, "NO SAVES", GREY, scale);
+    }
+    for item in first..(first + visible).min(total_items) {
+        let y = row_y(first_row, c, item - first);
+        let selected = item == pilots.sel;
+        if selected {
+            highlight(frame, x, y, c);
+        }
+        let color = if selected { WHITE } else { FRAME };
+        let group = &pilots.groups[item];
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            y,
+            &truncate(&group.name, crate::storage::NAME_LEN),
+            color,
+            scale,
+        );
+        frame.draw_text(ZX_FONT, saves_x, y, &group.entries.len().to_string(), color, scale);
+        if let Some(latest) = group.entries.first() {
+            frame.draw_text(
+                ZX_FONT,
+                last_x,
+                y,
+                &crate::storage::format_local_short(latest.saved_at),
+                color,
+                scale,
+            );
+        }
+    }
+
+    let footer_y = frame.height as i32 - border(c) - 3 * c;
+    let info_y = footer_y - gap(c) - c;
+    if let Some(group) = pilots.groups.get(pilots.sel) {
+        if let Some(entry) = group.entries.first() {
+            draw_info_line(frame, x, info_y, c, scale, entry);
+        }
+    }
+    frame.draw_text(ZX_FONT, x, footer_y, "Enter: Select Pilot  A: All Saves", GREY, scale);
+    frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), "PgUp/PgDn  Esc: Close", GREY, scale);
+    if !pilots.status.is_empty() {
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            row_y(footer_y, c, 2),
+            &truncate(&pilots.status, cols),
+            LABEL,
+            scale,
+        );
+    }
 }
 
 /// Сколько строк деталей помещается на экран (для постраничной прокрутки).

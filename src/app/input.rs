@@ -1706,6 +1706,93 @@ impl App<'_> {
         })
     }
 
+    fn handle_pilot_list_key(&mut self, code: KeyCode, repeat: bool, pilots: &mut storage::PilotList) {
+        use KeyCode::*;
+        match code {
+            Escape => {
+                self.close_save_screen();
+                return;
+            }
+            ArrowUp if pilots.sel > 0 => {
+                pilots.sel -= 1;
+                pilots.status.clear();
+            }
+            ArrowDown if pilots.sel + 1 < pilots.groups.len() => {
+                pilots.sel += 1;
+                pilots.status.clear();
+            }
+            PageUp => {
+                let page = crate::ui::saves::pilot_list_page_size(&self.machine.hd);
+                let prev = pilots.sel;
+                pilots.sel = pilots.sel.saturating_sub(page);
+                if pilots.sel != prev {
+                    pilots.status.clear();
+                }
+            }
+            PageDown => {
+                let page = crate::ui::saves::pilot_list_page_size(&self.machine.hd);
+                let max = pilots.groups.len();
+                let prev = pilots.sel;
+                pilots.sel = (pilots.sel + page).min(max.saturating_sub(1));
+                if pilots.sel != prev {
+                    pilots.status.clear();
+                }
+            }
+            Home => {
+                if pilots.sel != 0 {
+                    pilots.sel = 0;
+                    pilots.status.clear();
+                }
+            }
+            End => {
+                let last = pilots.groups.len().saturating_sub(1);
+                if pilots.sel != last {
+                    pilots.sel = last;
+                    pilots.status.clear();
+                }
+            }
+            Enter if !repeat => {
+                if let Some(group) = pilots.groups.get(pilots.sel) {
+                    self.save_screen = Some(storage::SaveScreen::Load(storage::LoadList {
+                        entries: group.entries.clone(),
+                        sel: 0,
+                        status: String::new(),
+                        confirm_delete: false,
+                        confirm_overwrite: false,
+                        pilot_name: Some(group.name.clone()),
+                    }));
+                    return;
+                }
+            }
+            // A: old/all-saves view (flat list, all pilots).
+            KeyA if !repeat => {
+                let (entries, status) = match storage::read_entries() {
+                    Ok(mut entries) => {
+                        storage::sorted_for_table(&mut entries);
+                        let status = if entries.is_empty() {
+                            "NO SAVES YET".to_string()
+                        } else {
+                            String::new()
+                        };
+                        (entries, status)
+                    }
+                    Err(_) => (Vec::new(), "ERROR: CANNOT READ CATALOG".to_string()),
+                };
+                self.save_screen = Some(storage::SaveScreen::Load(storage::LoadList {
+                    entries,
+                    sel: 0,
+                    status,
+                    confirm_delete: false,
+                    confirm_overwrite: false,
+                    pilot_name: None,
+                }));
+                return;
+            }
+            _ => {}
+        }
+        self.save_screen = Some(storage::SaveScreen::LoadPilots(pilots.clone()));
+    }
+
     fn handle_save_list_key(
         &mut self,
         code: KeyCode,
@@ -1734,6 +1821,9 @@ impl App<'_> {
                             list.status = match storage::delete_entry(&entry) {
                                 Ok(mut entries) => {
                                     storage::sorted_for_table(&mut entries);
+                                    if let Some(pilot) = &list.pilot_name {
+                                        entries.retain(|e| &e.name == pilot);
+                                    }
                                     list.sel = list.sel.min(entries.len().saturating_sub(1));
                                     list.entries = entries;
                                     "DELETED".to_string()
@@ -1792,9 +1882,33 @@ impl App<'_> {
 
         match code {
             Escape => {
-                self.close_save_screen();
-                // Без `return` ниже обработчик собрал бы таблицу заново и
-                // экран остался бы открытым.
+                if let Some(pilot_name) = list.pilot_name.clone() {
+                    // Вернуться на уровень выбора пилота.
+                    let (groups, status) = match storage::read_entries() {
+                        Ok(mut entries) => {
+                            storage::sorted_for_table(&mut entries);
+                            let groups = storage::group_by_pilot(entries);
+                            let status = if groups.is_empty() {
+                                "NO SAVES YET".to_string()
+                            } else {
+                                String::new()
+                            };
+                            (groups, status)
+                        }
+                        Err(_) => (Vec::new(), "ERROR: CANNOT READ CATALOG".to_string()),
+                    };
+                    let sel = groups
+                        .iter()
+                        .position(|g| g.name == pilot_name)
+                        .unwrap_or(0);
+                    self.save_screen = Some(storage::SaveScreen::LoadPilots(storage::PilotList {
+                        groups,
+                        sel,
+                        status,
+                    }));
+                } else {
+                    self.close_save_screen();
+                }
                 return;
             }
             ArrowUp if list.sel > 0 => {
@@ -1894,10 +2008,18 @@ impl App<'_> {
                     Ok(Some(entry)) => match storage::read_entries() {
                         Ok(mut entries) => {
                             storage::sorted_for_table(&mut entries);
-                            list.sel = entries
-                                .iter()
-                                .position(|e| e.saved_at == entry.saved_at && e.name == entry.name)
-                                .unwrap_or(0);
+                            if let Some(pilot) = &list.pilot_name {
+                                entries.retain(|e| &e.name == pilot);
+                                list.sel = entries
+                                    .iter()
+                                    .position(|e| e.saved_at == entry.saved_at && e.comment == entry.comment)
+                                    .unwrap_or(0);
+                            } else {
+                                list.sel = entries
+                                    .iter()
+                                    .position(|e| e.saved_at == entry.saved_at && e.name == entry.name)
+                                    .unwrap_or(0);
+                            }
                             list.entries = entries;
                             "IMPORTED".to_string()
                         }
@@ -2002,6 +2124,9 @@ impl App<'_> {
             }
             Some(storage::SaveScreen::SaveChoice(mut list)) => {
                 self.handle_save_list_key(code, repeat, typed, &mut list, true);
+            }
+            Some(storage::SaveScreen::LoadPilots(mut pilots)) => {
+                self.handle_pilot_list_key(code, repeat, &mut pilots);
             }
             Some(storage::SaveScreen::Details(mut details)) => {
                 let capacity = crate::ui::saves::details_page_size(&self.machine.hd);

@@ -685,6 +685,7 @@ impl<'a> App<'a> {
                 status: String::new(),
                 confirm_delete: false,
                 confirm_overwrite: false,
+                pilot_name: None,
             })
         });
         self.menu = true;
@@ -692,26 +693,25 @@ impl<'a> App<'a> {
         self.input_char = None;
     }
 
-    /// Открыть таблицу сохранений, свежие записи сверху.
+    /// Открыть выбор пилота (первый уровень загрузки), свежие записи сверху.
     pub(super) fn open_load_list(&mut self) {
-        let (entries, status) = match storage::read_entries() {
+        let (groups, status) = match storage::read_entries() {
             Ok(mut entries) => {
                 storage::sorted_for_table(&mut entries);
-                let status = if entries.is_empty() {
+                let groups = storage::group_by_pilot(entries);
+                let status = if groups.is_empty() {
                     "NO SAVES YET".to_string()
                 } else {
                     String::new()
                 };
-                (entries, status)
+                (groups, status)
             }
             Err(_) => (Vec::new(), "ERROR: CANNOT READ CATALOG".to_string()),
         };
-        self.save_screen = Some(storage::SaveScreen::Load(storage::LoadList {
-            entries,
+        self.save_screen = Some(storage::SaveScreen::LoadPilots(storage::PilotList {
+            groups,
             sel: 0,
             status,
-            confirm_delete: false,
-            confirm_overwrite: false,
         }));
         self.menu = true;
         self.menu_sel = 0;

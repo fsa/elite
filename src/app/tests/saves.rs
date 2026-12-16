@@ -414,6 +414,7 @@ fn repeated_load_from_native_station_clears_loading() {
         status: String::new(),
         confirm_delete: false,
         confirm_overwrite: false,
+        pilot_name: None,
     });
 
     // Первая загрузка с заставки и возврат в нативный режим станции.
