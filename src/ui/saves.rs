@@ -485,10 +485,10 @@ pub(crate) fn draw_pilot_list(frame: &mut Frame, pilots: &PilotList) {
 
     let footer_y = frame.height as i32 - border(c) - 3 * c;
     let info_y = footer_y - gap(c) - c;
-    if let Some(group) = pilots.groups.get(pilots.sel) {
-        if let Some(entry) = group.entries.first() {
-            draw_info_line(frame, x, info_y, c, scale, entry);
-        }
+    if let Some(group) = pilots.groups.get(pilots.sel)
+        && let Some(entry) = group.entries.first()
+    {
+        draw_info_line(frame, x, info_y, c, scale, entry);
     }
     frame.draw_text(ZX_FONT, x, footer_y, "Enter: Select Pilot  A: All Saves", GREY, scale);
     frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), "PgUp/PgDn  Esc: Close", GREY, scale);

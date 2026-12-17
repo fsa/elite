@@ -244,8 +244,7 @@ impl Z80 {
         self.r = (self.r & 0x80) | (self.r.wrapping_add(1) & 0x7F);
         let op = self.fetch(bus);
         self.execute(bus, op);
-        let elapsed = (self.cycles - start) as u32;
-        elapsed
+        (self.cycles - start) as u32
     }
 }
 

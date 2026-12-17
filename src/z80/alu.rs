@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn parity(v: u8) -> bool {
-    v.count_ones() % 2 == 0
+    v.count_ones().is_multiple_of(2)
 }
 
 impl Z80 {

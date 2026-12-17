@@ -113,29 +113,35 @@ fn intro_menu_allows_load_but_not_save() {
         !app.machine.load_requested,
         "недоступный пункт не загружает"
     );
-    // Загрузка по цифре 3 открывает полноэкранную таблицу.
+    // Загрузка по цифре 3 открывает список пилотов.
     app.key_event(KeyCode::Digit3, true, false);
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
     assert!(
-        matches!(app.save_screen, Some(storage::SaveScreen::Load(_))),
-        "загрузка должна открыть таблицу"
+        matches!(app.save_screen, Some(storage::SaveScreen::LoadPilots(_))),
+        "загрузка должна открыть список пилотов"
     );
-    // Запись в таблице: Enter грузит её и закрывает экран.
+    // Подставляем пилота и его записи, выбираем пилота -> открывается список записей.
     let data = native::commander_snapshot(&mut app.machine, save_layout_kladov());
-    app.save_screen = Some(storage::SaveScreen::Load(storage::LoadList {
-        entries: vec![storage::Entry {
+    app.save_screen = Some(storage::SaveScreen::LoadPilots(storage::PilotList {
+        groups: vec![storage::PilotGroup {
             name: "TEST".to_string(),
-            comment: String::new(),
-            saved_at: 0,
-            data,
+            entries: vec![storage::Entry {
+                name: "TEST".to_string(),
+                comment: String::new(),
+                saved_at: 0,
+                data,
+            }],
         }],
         sel: 0,
         status: String::new(),
-        confirm_delete: false,
-        confirm_overwrite: false,
-        pilot_name: None,
     }));
+    app.key_event(KeyCode::Enter, true, false);
+    app.key_event(KeyCode::Enter, false, false);
+    assert!(
+        matches!(app.save_screen, Some(storage::SaveScreen::Load(_))),
+        "выбор пилота должен открыть таблицу загрузки"
+    );
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
     assert!(app.save_screen.is_none(), "загрузка должна закрыть экран");
@@ -156,6 +162,10 @@ fn delete_save_asks_confirmation() {
     storage::save_to_catalog(&mut app.machine, "AAAA", "FIRST", save_layout_kladov()).unwrap();
     storage::save_to_catalog(&mut app.machine, "BBBB", "SECOND", save_layout_kladov()).unwrap();
     app.open_load_list();
+
+    // Go into pilot's load list
+    app.key_event(KeyCode::Enter, true, false);
+    app.key_event(KeyCode::Enter, false, false);
 
     fn state(app: &App<'_>) -> (bool, usize) {
         match &app.save_screen {
@@ -332,19 +342,27 @@ fn menu_load_from_intro_leaves_station_playable() {
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
     assert!(
-        matches!(app.save_screen, Some(storage::SaveScreen::Load(_))),
-        "меню должно открыть таблицу загрузки"
+        matches!(app.save_screen, Some(storage::SaveScreen::LoadPilots(_))),
+        "меню должно открыть список пилотов"
     );
     // Берём запись из подготовленного файла и выбираем её в таблице.
     let entry = storage::entry_from_save_file(std::path::Path::new(&path)).unwrap();
-    app.save_screen = Some(storage::SaveScreen::Load(storage::LoadList {
-        entries: vec![entry],
+    app.save_screen = Some(storage::SaveScreen::LoadPilots(storage::PilotList {
+        groups: vec![storage::PilotGroup {
+            name: entry.name.clone(),
+            entries: vec![entry.clone()],
+        }],
         sel: 0,
         status: String::new(),
-        confirm_delete: false,
-        confirm_overwrite: false,
-        pilot_name: None,
     }));
+    // enter pilot -> opens load list
+    app.key_event(KeyCode::Enter, true, false);
+    app.key_event(KeyCode::Enter, false, false);
+    assert!(
+        matches!(app.save_screen, Some(storage::SaveScreen::Load(_))),
+        "выбор пилота должен открыть таблицу загрузки"
+    );
+    // select entry
     app.key_event(KeyCode::Enter, true, false);
     app.key_event(KeyCode::Enter, false, false);
     assert!(app.save_screen.is_none(), "загрузка должна закрыть экран");
@@ -630,6 +648,9 @@ fn details_action_opens_and_returns_to_load_list() {
     .unwrap();
 
     app.open_load_list();
+    // enter pilot list -> open entries list
+    app.key_event(KeyCode::Enter, true, false);
+    app.key_event(KeyCode::Enter, false, false);
     app.key_event(KeyCode::KeyD, true, false);
     match &app.save_screen {
         Some(storage::SaveScreen::Details(details)) => {

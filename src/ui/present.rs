@@ -295,7 +295,7 @@ pub(crate) fn draw_save_editor_fullscreen(
     } else if edit_sel == 9 {
         draw_text(out, out_w, out_h, left, y, "Left/Right: change raw R2 byte", GREY, GREY, scale);
         y += (8 * scale as i32) + 6;
-    } else if edit_sel >= 2 && edit_sel <= 11 {
+    } else if (2..=11).contains(&edit_sel) {
         draw_text(out, out_w, out_h, left, y, "Left/Right: change (0..255)", GREY, GREY, scale);
         y += (8 * scale as i32) + 6;
     }
