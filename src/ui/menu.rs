@@ -1,30 +1,33 @@
-//! Наложение меню паузы в HD-слой.
+//! Pause overlay for the HD layer.
 //!
-//! Оформление повторяет другие нативные экраны: чёрный фон, тонкая белая
-//! рамка, двухцветный заголовок, голубые номера пунктов и подсветка выбранной
-//! строки, как на экране рынка. На заставке пункт сохранения остаётся на
-//! месте, но рисуется серым и не выделяется: игрового процесса ещё нет,
-//! поэтому он недоступен.
+//! Esc pause menu keeps the existing native look.
+//! Shift-pause (Kladov emulator pause mode) shows toggle hints and current
+//! states. The UI receives a ready-made snapshot and does not read emulator
+//! memory.
 
+use crate::app::pause_controls::PauseToggleSnapshot;
 use crate::display;
 
-/// Фон — чёрный, как на остальных нативных экранах.
+/// Background is black, like other native panels.
 const BG: u32 = 0xFF00_0000;
-/// Белая рамка, подсветка и обычный текст.
+/// White frame and normal text.
 const FRAME: u32 = crate::cockpit::FRAME_COLOR;
-/// Голубой цвет нижней половины заголовка и номеров пунктов.
+/// Cyan label color.
 const LABEL: u32 = 0xFF00_D7D7;
-/// Непрозрачный серый цвет недоступного пункта.
+/// Dimmed unavailable item.
 const DIM: u32 = 0xFF80_8080;
-/// Подсветка выбранной строки, как в списке рынка.
+/// Selection highlight.
 const SELECT_BG: u32 = 0xFF00_5458;
+/// Green status for enabled toggles.
+const ON: u32 = 0xFF00_FF5A;
+/// Amber status for alternate/attention toggles.
+const ALT: u32 = 0xFFFF_D700;
 
 const TITLE: &str = "     Paused     ";
-/// Индекс пункта «SAVE» в списке; на заставке он недоступен.
+/// Index of "Save" in the menu list.
 const SAVE_ITEM: usize = 1;
 const ITEMS: [&str; 4] = ["1  Resume", "2  Save", "3  Load", "4  Quit Game"];
 
-/// Прямоугольник панели в пикселях HD-слоя. Нужен тестам.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MenuRect {
     pub(crate) x: i32,
@@ -33,8 +36,6 @@ pub(crate) struct MenuRect {
     pub(crate) h: usize,
 }
 
-/// Геометрия панели. Масштаб текста и толщина рамки берутся как на других
-/// нативных страницах: текст зависит от высоты окна, рамка — от кокпита.
 struct Layout {
     rect: MenuRect,
     text: usize,
@@ -51,9 +52,7 @@ fn layout(width: usize, height: usize) -> Layout {
     let cell = 8 * text as i32;
     let line = cell;
     let row_h = line + line / 2;
-    // Толщина внешней рамки экрана в пикселях, без умножения на масштаб шрифта.
     let border = crate::cockpit::LINE.max(1);
-    // Отступ содержимого от рамки — не меньше одного знакоместа.
     let pad = cell.max(border + 1);
     let title_w = TITLE.len() as i32 * cell;
     let w = (title_w + 2 * (pad + border)).max(0) as usize;
@@ -73,22 +72,13 @@ fn layout(width: usize, height: usize) -> Layout {
     }
 }
 
-/// Прямоугольник панели для заданного размера HD-слоя. Используется только
-/// тестами, поэтому в обычной сборке не включается.
 #[cfg(test)]
 pub(crate) fn menu_rect(width: usize, height: usize) -> MenuRect {
     layout(width, height).rect
 }
 
-/// Нарисовать панель меню поверх замороженного кадра. `sel` — индекс
-/// выбранного пункта, `save_disabled` — признак заставки: пункт «SAVE»
-/// рисуется серым и никогда не выделяется.
-pub(crate) fn draw_pause_menu(
-    frame: &mut display::Frame,
-    font: &[u8],
-    sel: usize,
-    save_disabled: bool,
-) {
+/// Draw Esc pause menu over the frozen frame.
+pub(crate) fn draw_pause_menu(frame: &mut display::Frame, font: &[u8], sel: usize, save_disabled: bool) {
     let l = layout(frame.width, frame.height);
     let r = l.rect;
     let b = l.border.max(1);
@@ -108,9 +98,6 @@ pub(crate) fn draw_pause_menu(
         let dimmed = save_disabled && i == SAVE_ITEM;
         let selected = i == sel && !dimmed;
         if selected {
-            // Как на экранах рынка и закупки: полоса на ширину содержимого,
-            // выступает на две строки пикселей за глифы, но не заходит на
-            // соседние пункты. Высота берётся от строки текста, не от шага строк.
             let pad = 2 * l.text as i32;
             frame.fill_rect(
                 r.x + b,
@@ -121,21 +108,78 @@ pub(crate) fn draw_pause_menu(
             );
         }
         let (number, label) = text.split_once("  ").unwrap_or((text, ""));
-        let number_color = if dimmed {
-            DIM
-        } else if selected {
-            FRAME
-        } else {
-            LABEL
-        };
+        let number_color = if dimmed { DIM } else if selected { FRAME } else { LABEL };
         let label_color = if dimmed { DIM } else { FRAME };
         frame.draw_text(font, tx, ry, number, number_color, l.text);
         frame.draw_text(font, tx + 2 * l.cell, ry, label, label_color, l.text);
     }
 }
 
-/// Нарисовать строку двумя цветами: верх глифов белый, низ — голубой, как
-/// в заголовках нативных страниц.
+struct HintRow {
+    key: &'static str,
+    label: &'static str,
+    state: &'static str,
+    color: u32,
+}
+
+fn hint_rows(snapshot: PauseToggleSnapshot) -> [HintRow; 8] {
+    [
+        HintRow { key: "Y", label: "Invert up/down", state: if snapshot.invert_y { "On" } else { "Off" }, color: if snapshot.invert_y { ON } else { DIM } },
+        HintRow { key: "B", label: "Controls invert", state: if snapshot.controls_invert { "On" } else { "Off" }, color: if snapshot.controls_invert { ON } else { DIM } },
+        HintRow { key: "R", label: "Recentering", state: if snapshot.recentering { "On" } else { "Off" }, color: if snapshot.recentering { ON } else { DIM } },
+        HintRow { key: "D", label: "Dumping", state: if snapshot.dumping { "On" } else { "Off" }, color: if snapshot.dumping { ON } else { DIM } },
+        HintRow { key: "C", label: "Compass mode", state: if snapshot.compass_bodies { "Planet+Sun" } else { "Planet" }, color: if snapshot.compass_bodies { ON } else { LABEL } },
+        HintRow { key: "L", label: "Scanner", state: if snapshot.locator_kladov { "Kladov" } else { "Classic" }, color: if snapshot.locator_kladov { ALT } else { LABEL } },
+        HintRow { key: "A", label: "Laser mounts (Mk4)", state: if snapshot.laser_swap_available { "Swap" } else { "No Mk4" }, color: if snapshot.laser_swap_available { LABEL } else { DIM } },
+        HintRow { key: "F", label: "Targon search", state: if snapshot.targon_search { "On" } else { "Off" }, color: if snapshot.targon_search { ON } else { DIM } },
+    ]
+}
+
+/// Draw Kladov Shift-pause toggle overlay.
+///
+/// Shows available pause-mode keys and current states. UI receives a snapshot
+/// from the pause-controls component and does not access emulator memory.
+pub(crate) fn draw_pause_controls_overlay(
+    frame: &mut display::Frame,
+    font: &[u8],
+    toggles: PauseToggleSnapshot,
+) {
+    let hints = hint_rows(toggles);
+    let text = (frame.height as f32 / 420.0).floor().max(1.0) as usize;
+    let cell = 8 * text as i32;
+    let line = cell;
+    let row_h = line + (line / 4).max(1);
+    let border = crate::cockpit::LINE.max(1);
+    let pad = cell;
+    let title = "Pause";
+    let footer = "Space: Resume";
+    let w = (cell * 38 + 2 * (pad + border)).max(0) as usize;
+    let h = (2 * border + 2 * pad + line + line / 2 + hints.len() as i32 * row_h + line / 2 + line)
+        .max(0) as usize;
+    let x = (frame.width as i32 - w as i32) / 2;
+    let y = (frame.height as i32 - h as i32) / 2;
+    let bw = border as usize;
+    frame.fill_rect(x, y, w, h, BG);
+    frame.fill_rect(x, y, w, bw, FRAME);
+    frame.fill_rect(x, y + h as i32 - border, w, bw, FRAME);
+    frame.fill_rect(x, y, bw, h, FRAME);
+    frame.fill_rect(x + w as i32 - border, y, bw, h, FRAME);
+
+    let tx = x + border + pad;
+    draw_two_tone_text(frame, font, tx, y + border + pad, title, FRAME, LABEL, text);
+    let key_x = tx;
+    let label_x = tx + 4 * cell;
+    let state_x = x + w as i32 - border - pad - 10 * cell;
+    let mut yy = y + border + pad + line + line / 2;
+    for hint in hints {
+        frame.draw_text(font, key_x, yy, hint.key, LABEL, text);
+        frame.draw_text(font, label_x, yy, hint.label, FRAME, text);
+        frame.draw_text(font, state_x, yy, hint.state, hint.color, text);
+        yy += row_h;
+    }
+    frame.draw_text(font, tx, yy + line / 4, footer, DIM, text);
+}
+
 fn draw_two_tone_text(
     frame: &mut display::Frame,
     font: &[u8],

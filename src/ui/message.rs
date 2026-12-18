@@ -39,6 +39,7 @@ pub fn draw(hd: &mut Frame, font: &[u8], message: &str) {
 
 /// Нарисовать небольшую непрозрачную табличку с сообщением строго по центру
 /// кадра. Используется для паузы: замороженный экран игры остаётся виден.
+#[allow(dead_code)]
 pub fn draw_banner(hd: &mut Frame, font: &[u8], message: &str) {
     let w = hd.width as i32;
     let h = hd.height as i32;

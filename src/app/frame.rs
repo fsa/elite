@@ -939,7 +939,8 @@ impl App<'_> {
         // В паузе поверх замороженного кадра показывается только короткая
         // надпись по центру; сам кадр и нативный слой остаются на месте.
         if self.pause_active {
-            crate::ui::message::draw_banner(&mut self.machine.hd, ZX_FONT, "PAUSE");
+            let toggles = self.pause_toggle_snapshot();
+            draw_pause_controls_overlay(&mut self.machine.hd, ZX_FONT, toggles);
         }
 
         // Экран сохранения/загрузки — самый верхний слой: кадр под ним уже

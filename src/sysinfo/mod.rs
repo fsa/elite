@@ -165,7 +165,7 @@ pub(crate) fn info_from_state(state: [u8; 6], name: &str, distance_tenths: u8) -
         let (mul_a, _) = adc(government, 4, c_d);
         let first = (d as u16).wrapping_mul(mul_a as u16);
         // HL = population * low(first); add hl,hl x3
-        let second = (population_tenths as u16).wrapping_mul((first & 0x00FF) as u16);
+        let second = (population_tenths as u16).wrapping_mul(first & 0x00FF);
         second.wrapping_mul(8)
     };
 

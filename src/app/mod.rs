@@ -43,6 +43,7 @@ use crate::world;
 mod frame;
 mod input;
 mod pause;
+pub(crate) mod pause_controls;
 mod screens;
 #[cfg(test)]
 mod tests;
