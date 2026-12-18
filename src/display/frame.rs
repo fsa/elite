@@ -89,11 +89,10 @@ impl Frame {
     /// Одиночный пиксель с отсечением по границам.
     pub fn plot(&mut self, x: i32, y: i32, color: u32) {
         if x >= 0 && y >= 0 && (x as usize) < self.width && (y as usize) < self.height {
-            if let Some((cx0, cy0, cx1, cy1)) = self.clip {
-                if x < cx0 || y < cy0 || x >= cx1 || y >= cy1 {
+            if let Some((cx0, cy0, cx1, cy1)) = self.clip
+                && (x < cx0 || y < cy0 || x >= cx1 || y >= cy1) {
                     return;
                 }
-            }
             self.px[y as usize * self.width + x as usize] = color;
         }
     }
@@ -265,7 +264,7 @@ impl Frame {
                 for col in 0..8 {
                     if bits & (0x80 >> col) != 0 {
                         self.fill_rect(
-                            cx + col as i32 * scale as i32,
+                            cx + col * scale as i32,
                             y + row as i32 * scale as i32,
                             scale,
                             scale,

@@ -488,11 +488,10 @@ impl App<'_> {
         self.map_right_press = None;
         self.map_dragging = false;
         self.map_drag_last = None;
-        if let Some(prev) = self.hdmap_screen.take() {
-            if self.machine.mem[flight::Z80_WHAT_ON_SCREEN] == flight::Z80_SCREEN_LOCAL_MAP {
+        if let Some(prev) = self.hdmap_screen.take()
+            && self.machine.mem[flight::Z80_WHAT_ON_SCREEN] == flight::Z80_SCREEN_LOCAL_MAP {
                 self.machine.mem[flight::Z80_WHAT_ON_SCREEN] = prev;
             }
-        }
     }
 
     /// Передать в эмулятор точку, на которой стоит курсор карты: родная карта
@@ -1079,14 +1078,14 @@ impl App<'_> {
                 } else {
                     self.mission3_session = Some(session);
                 }
-                return true;
+                true
             }
             Mission3Step::Dismiss => {
                 self.machine.release_all_keys();
                 self.machine.mission_answer = 0x0D;
                 self.machine.run_frames(1);
                 self.end_mission3_session();
-                return true;
+                true
             }
         }
     }
@@ -1301,11 +1300,10 @@ impl App<'_> {
 
     /// Игрок подтвердил `Game Over`: следующий кадр отдаст Enter original.
     pub(super) fn dismiss_capture(&mut self) {
-        if let Some(session) = self.capture_session.as_mut() {
-            if session.step == CaptureStep::Message {
+        if let Some(session) = self.capture_session.as_mut()
+            && session.step == CaptureStep::Message {
                 session.step = CaptureStep::Dismiss;
             }
-        }
     }
 
     fn end_capture_session(&mut self) {
@@ -1443,14 +1441,13 @@ impl App<'_> {
         if let Some(WarPrompt::Offer { accept: current }) = self.war_prompt.as_mut() {
             *current = accept;
         }
-        if let Some(session) = self.war_session.as_mut() {
-            if session.step == WarStep::Prompt {
+        if let Some(session) = self.war_session.as_mut()
+            && session.step == WarStep::Prompt {
                 session.accept = accept;
                 session.answer_sent = false;
                 session.wait_frames = 0;
                 session.step = WarStep::AwaitNext;
             }
-        }
     }
 
     pub(super) fn toggle_war_prompt(&mut self) {
@@ -1464,11 +1461,10 @@ impl App<'_> {
 
     /// Информационное сообщение войны закрыто: original получит Enter.
     pub(super) fn acknowledge_war_message(&mut self) {
-        if let Some(session) = self.war_session.as_mut() {
-            if session.step == WarStep::Message {
+        if let Some(session) = self.war_session.as_mut()
+            && session.step == WarStep::Message {
                 session.step = WarStep::Dismiss;
             }
-        }
     }
 
     fn end_war_session(&mut self) {

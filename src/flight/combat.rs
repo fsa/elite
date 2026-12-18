@@ -87,11 +87,10 @@ impl Combat {
     /// подскакивает на несколько единиц, затем остывает.
     pub(super) fn observe_laser(&mut self, mem: &[u8]) {
         let temp = mem[Z80_TEMP_LASER];
-        if let Some(prev) = self.prev_laser_temp {
-            if temp > prev.saturating_add(2) {
+        if let Some(prev) = self.prev_laser_temp
+            && temp > prev.saturating_add(2) {
                 self.laser_timer = LASER_TIME;
             }
-        }
         self.prev_laser_temp = Some(temp);
     }
 

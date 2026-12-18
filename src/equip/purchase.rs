@@ -60,11 +60,10 @@ impl Shop {
             }
             return;
         }
-        if let Some(i) = self.hover {
-            if let Some(&number) = self.rows.get(i) {
+        if let Some(i) = self.hover
+            && let Some(&number) = self.rows.get(i) {
                 self.buy_number(mem, number);
             }
-        }
     }
 
     /// Отмена окна выбора крепления (деньги ещё не списаны — просто закрыть).

@@ -338,8 +338,8 @@ impl ApplicationHandler for App<'_> {
                 // В полёте ЛКМ по кружку компаса переключает режим
                 // «планета + солнце». Радар кликом не переключается: его вид
                 // задаёт режим, включённый в эмуляторе (`L` в паузе Кладова).
-                if button == MouseButton::Left && pressed {
-                    if let Some(w) = &self.window {
+                if button == MouseButton::Left && pressed
+                    && let Some(w) = &self.window {
                         let size = w.inner_size();
                         if self.toggle_compass_at(
                             self.cursor_x as i32,
@@ -350,7 +350,6 @@ impl ApplicationHandler for App<'_> {
                             return;
                         }
                     }
-                }
                 match button {
                     MouseButton::Left => self.mouse_left = pressed,
                     MouseButton::Right => self.mouse_right = pressed,

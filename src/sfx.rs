@@ -177,12 +177,11 @@ impl TonePlaying {
             while self.accum >= edge_len && !self.finished() {
                 self.accum -= edge_len;
                 self.edge_index += 1;
-                if let Some(tone) = self.tone() {
-                    if self.edge_index >= tone.edges {
+                if let Some(tone) = self.tone()
+                    && self.edge_index >= tone.edges {
                         self.tone_idx += 1;
                         self.edge_index = 0;
                     }
-                }
             }
         }
     }

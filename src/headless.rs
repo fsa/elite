@@ -90,14 +90,13 @@ pub fn run(machine: &mut Spectrum, opts: &Options) {
                 machine.mem[0xFC13]
             );
         }
-        if let Some(from) = sp_from {
-            if f >= from {
+        if let Some(from) = sp_from
+            && f >= from {
                 println!(
                     "frame {:3} pc=0x{:04X} sp=0x{:04X} ix=0x{:04X} iy=0x{:04X}",
                     f, machine.cpu.pc, machine.cpu.sp, machine.cpu.ix, machine.cpu.iy
                 );
             }
-        }
         machine.run_frame();
         // В headless-режиме нет нативного проигрывателя звука: GS-команды
         // только фиксируются очередью портов, здесь их просто сбрасываем.

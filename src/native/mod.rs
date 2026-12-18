@@ -114,10 +114,9 @@ pub(crate) use text::*;
 pub(crate) fn mem_write(m: &mut Spectrum, addr: u16, val: u8) {
     if addr as usize >= ROM_SIZE {
         m.mem[addr as usize] = val;
-        if let Some((lo, hi)) = m.wtrace {
-            if addr >= lo && addr <= hi {
+        if let Some((lo, hi)) = m.wtrace
+            && addr >= lo && addr <= hi {
                 eprintln!("H 0x{addr:04X} <- 0x{val:02X}");
             }
-        }
     }
 }

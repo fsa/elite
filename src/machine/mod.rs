@@ -351,12 +351,11 @@ impl Spectrum {
         if self.game_marker == Some(pc) {
             self.intro_seen = false;
             self.load_wait_game = false;
-        } else if let Some((lo, hi)) = self.intro_range {
-            if pc >= lo && pc <= hi {
+        } else if let Some((lo, hi)) = self.intro_range
+            && pc >= lo && pc <= hi {
                 self.intro_seen = true;
                 self.game_snapshot_valid = false;
             }
-        }
     }
 
     /// Сбросить снимок прохода и вернуть чтение живой памяти.
@@ -424,7 +423,7 @@ impl Spectrum {
                 let bank_ok = self
                     .hook_banks
                     .get(&pc)
-                    .map_or(true, |&bank| bank as usize == self.paged_bank);
+                    .is_none_or(|&bank| bank as usize == self.paged_bank);
                 // Запускаем хук только если его верхняя оценка тактов
                 // укладывается в остаток кадра. Иначе исполняем рутину на Z80:
                 // так кадровая граница попадает туда же, где без хука.
@@ -433,7 +432,7 @@ impl Spectrum {
                         .hook_max
                         .get(&pc)
                         .copied()
-                        .map_or(true, |max| cpu.cycles.saturating_add(max) <= target);
+                        .is_none_or(|max| cpu.cycles.saturating_add(max) <= target);
                 if fits {
                     self.hook_yield = false;
                     let cycles = hook(&mut cpu, self);
@@ -495,8 +494,8 @@ impl Spectrum {
             if !self.profile.is_empty() {
                 self.profile[pc as usize] += 1;
             }
-            if let Some((lo, hi)) = self.watch {
-                if pc >= lo && pc <= hi {
+            if let Some((lo, hi)) = self.watch
+                && pc >= lo && pc <= hi {
                     println!(
                         "  cpu pc=0x{:04X} a=0x{:02X} f=0x{:02X} hl=0x{:04X} bc=0x{:04X}",
                         pc,
@@ -506,9 +505,8 @@ impl Spectrum {
                         cpu.bc()
                     );
                 }
-            }
-            if let Some(n) = self.spat.get_mut(&pc) {
-                if *n < 400 {
+            if let Some(n) = self.spat.get_mut(&pc)
+                && *n < 400 {
                     *n += 1;
                     println!(
                         "  spat pc=0x{:04X} sp=0x{:04X} a=0x{:02X} f=0x{:02X} hl=0x{:04X} de=0x{:04X} bc=0x{:04X} ix=0x{:04X} iy=0x{:04X} frame={}",
@@ -524,7 +522,6 @@ impl Spectrum {
                         self.frames
                     );
                 }
-            }
             self.cycle_clock = cpu.cycles;
             cpu.step(self);
         }

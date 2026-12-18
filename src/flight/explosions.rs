@@ -85,11 +85,10 @@ impl Explosions {
         }
         if let Some(prev) = self.prev_energ {
             for i in 0..Z80_SLOT_COUNT {
-                if prev[i] != Z80_OENERG_DESTROYED && energy[i] == Z80_OENERG_DESTROYED {
-                    if let Some((pos, radius)) = scene::slot_pose(mem, slot_base(i)) {
+                if prev[i] != Z80_OENERG_DESTROYED && energy[i] == Z80_OENERG_DESTROYED
+                    && let Some((pos, radius)) = scene::slot_pose(mem, slot_base(i)) {
                         self.spawn(pos, radius);
                     }
-                }
             }
         }
         self.prev_energ = Some(energy);

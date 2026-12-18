@@ -201,8 +201,8 @@ impl Shop {
             }
             // Описание выбранного/наведённого товара; длинные подсказки
             // переносятся по словам под ширину панели.
-            if let Some(i) = self.hover.or(Some(self.cursor)) {
-                if let Some(&number) = self.rows.get(i) {
+            if let Some(i) = self.hover.or(Some(self.cursor))
+                && let Some(&number) = self.rows.get(i) {
                     let item = &ITEMS[(number - 1) as usize];
                     rows.push(Row::Text(String::new(), TEXT_DIM));
                     rows.push(Row::Text(item.name.to_string(), TEXT));
@@ -214,7 +214,6 @@ impl Shop {
                         rows.push(Row::Text(l, TEXT_DIM));
                     }
                 }
-            }
             f.set_clip(g.panel_x, g.list_y, g.panel_w, ph);
             let mut py = g.list_y + 2 * ts as i32;
             for row in &rows {

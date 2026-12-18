@@ -34,13 +34,12 @@ impl Map {
 
         // Круг дальности прыжка вокруг текущей системы (как в карте I).
         let range = self.range_px(l.scale);
-        if range > 0 {
-            if let Some(i) = sys {
+        if range > 0
+            && let Some(i) = sys {
                 let p = &self.planets[i];
                 let (sx, sy) = l.star_px(p.x, p.y() - FIELD_TOP);
                 f.circle(sx, sy, range, RANGE);
             }
-        }
 
         // Планеты: у каждой свой постоянный цвет; вне области показа — пропуск.
         for p in &self.planets {
@@ -120,8 +119,8 @@ impl Map {
         // Планета назначения (цель курсора/гиперпрыжка) — только если это
         // другая планета, а не текущая система. Данные занимают две строки;
         // пустые строки сохраняются, чтобы подсказки не прыгали вверх.
-        if let Some(i) = near {
-            if Some(i) != sys {
+        if let Some(i) = near
+            && Some(i) != sys {
                 let info = self.info_of(i);
                 ty += line + 2;
                 let s = format!(
@@ -142,7 +141,6 @@ impl Map {
                 );
                 f.draw_text(font, tx, ty, &s, HEADER_TEXT, ts);
             }
-        }
         // Последняя строка — подсказки — всегда внизу панели.
         ty = py + 4 * ts as i32 + 3 * (line + 2);
         if self.searching {
@@ -192,14 +190,13 @@ impl Map {
 
         // Круг дальности прыжка вокруг текущей системы — как на обычной карте.
         let range = galaxy::jump_radius(self.fuel);
-        if range > 0 {
-            if let Some(i) = self.system_index() {
+        if range > 0
+            && let Some(i) = self.system_index() {
                 let p = &self.planets[i];
                 let x = mx0 + p.x.clamp(0, 255);
                 let y = my0 + (p.y() - FIELD_TOP).clamp(0, 127);
                 f.circle(x, y, range, RANGE);
             }
-        }
 
         // Планеты в координатах всей галактики (256x128 -> 256x128 пикселей).
         for p in &self.planets {

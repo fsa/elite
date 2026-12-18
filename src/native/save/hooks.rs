@@ -67,13 +67,12 @@ pub fn request_teleport(m: &mut Spectrum, layout: SaveLayout, x: u8, y: u8) {
     let live = layout.pilot_name as usize;
     m.mem[live + CRD_Y_SYSTEM_OFF] = y;
     m.mem[live + CRD_X_SYSTEM_OFF] = x;
-    if let Some((shadow, len)) = layout.pilot_shadow {
-        if len > CRD_X_SYSTEM_OFF {
+    if let Some((shadow, len)) = layout.pilot_shadow
+        && len > CRD_X_SYSTEM_OFF {
             let s = shadow as usize;
             m.mem[s + CRD_Y_SYSTEM_OFF] = y;
             m.mem[s + CRD_X_SYSTEM_OFF] = x;
         }
-    }
     // 3. Одноразовый хук на главный цикл.
     install_hook(m, layout.game_main, layout.teleport_hook, 0);
 }

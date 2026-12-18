@@ -29,14 +29,13 @@ fn watch_git(manifest_dir: &str) {
     if let Some(reference) = git(
         &["symbolic-ref", "-q", "HEAD"],
         manifest_dir,
-    ) {
-        if let Some(path) = git(
+    )
+        && let Some(path) = git(
             &["rev-parse", "--git-path", &reference],
             manifest_dir,
         ) {
             println!("cargo:rerun-if-changed={path}");
         }
-    }
 
     // Изменения исходников могут менять состояние dirty.
     println!("cargo:rerun-if-changed=src");

@@ -10,19 +10,17 @@ impl Bus for Spectrum {
     fn write(&mut self, addr: u16, val: u8) {
         // 48K has no memory paging: RAM everywhere, ROM is read-only-ish
         // (the original ignores writes to ROM).
-        if let Some((lo, hi)) = self.wwatch {
-            if addr >= lo && addr <= hi {
+        if let Some((lo, hi)) = self.wwatch
+            && addr >= lo && addr <= hi {
                 *self.wwatch_hist.entry(self.pc_for_write).or_insert(0) += 1;
             }
-        }
-        if let Some((lo, hi)) = self.wtrace {
-            if addr >= lo && addr <= hi {
+        if let Some((lo, hi)) = self.wtrace
+            && addr >= lo && addr <= hi {
                 eprintln!(
                     "W 0x{addr:04X} <- 0x{val:02X} pc=0x{:04X} sp=0x{:04X}",
                     self.pc_for_write, self.sp_for_write
                 );
             }
-        }
         if addr >= ROM_SIZE as u16 {
             self.mem[addr as usize] = val;
         }

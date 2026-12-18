@@ -41,19 +41,16 @@ const COMPASS_GLYPHS: [[u8; 4]; 6] = [
 /// планета не накладываются, они просто видны одновременно; при наложении
 /// меняется порядок отрисовки, чтобы оба тела оставались различимы.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum CompassView {
     /// Один указатель на планету или станцию, как в обычном полёте.
+    #[default]
     Pointer,
     /// Дополнительный режим: станция при подлёте или если она есть, иначе
     /// планета и солнце.
     Bodies,
 }
 
-impl Default for CompassView {
-    fn default() -> Self {
-        CompassView::Pointer
-    }
-}
 
 /// Круг по готовому указателю `PrintCompass` — общий для обоих режимов.
 fn target_circle(values: &CockpitValues) -> CompassCircle {
@@ -193,7 +190,7 @@ fn draw_glyph(f: &mut Frame, cx: i32, cy: i32, unit: i32, color: u32, pointer: &
         for col in 0..8 {
             if bits & (0x80 >> col) != 0 {
                 f.fill_rect(
-                    x0 + col as i32 * unit,
+                    x0 + col * unit,
                     y0 + row as i32 * unit,
                     unit as usize,
                     unit as usize,

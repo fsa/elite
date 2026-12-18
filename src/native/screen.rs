@@ -47,9 +47,9 @@ pub fn smag_add_mem(old: u8, a: u8) -> u8 {
         let sum = (a & 0x7F) + (old & 0x7F);
         if sum & 0x80 != 0 { a & 0x80 } else { (a & 0x80) | sum }
     } else if old & 0x7F >= a & 0x7F {
-        (old & 0x80) | (old & 0x7F) - (a & 0x7F)
+        (old & 0x80) | ((old & 0x7F) - (a & 0x7F))
     } else {
-        (a & 0x80) | (a & 0x7F) - (old & 0x7F)
+        (a & 0x80) | ((a & 0x7F) - (old & 0x7F))
     }
 }
 

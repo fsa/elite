@@ -192,29 +192,26 @@ pub fn machine(opts: &Options) -> Spectrum {
 
 /// Настройка отладочных перехватов из переменных окружения.
 fn install_debug_env(machine: &mut Spectrum) {
-    if let Ok(w) = env::var("ELITE_WATCH") {
-        if let Some((a, b)) = w.split_once('-') {
+    if let Ok(w) = env::var("ELITE_WATCH")
+        && let Some((a, b)) = w.split_once('-') {
             let lo = u16::from_str_radix(a.trim_start_matches("0x"), 16).unwrap_or(0);
             let hi = u16::from_str_radix(b.trim_start_matches("0x"), 16).unwrap_or(0xFFFF);
             machine.watch = Some((lo, hi));
         }
-    }
 
-    if let Ok(w) = env::var("ELITE_WWATCH") {
-        if let Some((a, b)) = w.split_once('-') {
+    if let Ok(w) = env::var("ELITE_WWATCH")
+        && let Some((a, b)) = w.split_once('-') {
             let lo = u16::from_str_radix(a.trim_start_matches("0x"), 16).unwrap_or(0);
             let hi = u16::from_str_radix(b.trim_start_matches("0x"), 16).unwrap_or(0xFFFF);
             machine.wwatch = Some((lo, hi));
         }
-    }
 
-    if let Ok(w) = env::var("ELITE_WTRACE") {
-        if let Some((a, b)) = w.split_once('-') {
+    if let Ok(w) = env::var("ELITE_WTRACE")
+        && let Some((a, b)) = w.split_once('-') {
             let lo = u16::from_str_radix(a.trim_start_matches("0x"), 16).unwrap_or(0);
             let hi = u16::from_str_radix(b.trim_start_matches("0x"), 16).unwrap_or(0xFFFF);
             machine.wtrace = Some((lo, hi));
         }
-    }
 
     if let Ok(list) = env::var("ELITE_AT") {
         for part in list.split(',') {

@@ -119,6 +119,6 @@ pub(super) fn countdown_number(raw: u8) -> u32 {
     if raw == 0 {
         0
     } else {
-        ((raw as u32 + 1) / 2).min(10)
+        (raw as u32).div_ceil(2).min(10)
     }
 }

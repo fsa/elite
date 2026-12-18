@@ -280,7 +280,7 @@ impl<S: Storage> State<S> {
     // Доступ к исходным данным
     #[allow(dead_code)]
     pub fn as_bytes(&self) -> &[u8; SAVE_SIZE] {
-        &self.data()
+        self.data()
     }
 }
 

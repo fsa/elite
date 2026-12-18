@@ -86,8 +86,10 @@ pub struct Face {
 /// пламени двигателей) добавляются вариантом перечисления, не меняя формат
 /// геометрии моделей.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum FaceStyle {
     /// Обычный корпус: цвет заливки по умолчанию.
+    #[default]
     Hull,
     /// Грань со своим цветом (RGBA, как и цвет рёбер).
     Color(u32),
@@ -105,29 +107,21 @@ pub enum FaceStyle {
     EngineGlowAmber,
 }
 
-impl Default for FaceStyle {
-    fn default() -> Self {
-        Self::Hull
-    }
-}
 
 /// Внешний вид ребра в нативном рендере.
 ///
 /// Как и [`FaceStyle`], задаётся разреженной таблицей в модели: обычные рёбра
 /// остаются белыми, а отдельные декоративные линии получают свой эффект.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum EdgeStyle {
     /// Обычная линия каркаса цветом корабля.
+    #[default]
     Normal,
     /// Декоративная линия на корпусе таргоида: пульсирует красным.
     ThargoidPulse,
 }
 
-impl Default for EdgeStyle {
-    fn default() -> Self {
-        Self::Normal
-    }
-}
 
 /// Лётно-тактические характеристики из шапки `ShipData`.
 ///

@@ -14,7 +14,7 @@ use crate::font::ZX_FONT;
 use crate::galaxy;
 use crate::state::Screen;
 use crate::storage;
-use crate::ui::menu::draw_pause_menu;
+use crate::ui::menu::{draw_pause_controls_overlay, draw_pause_menu};
 use crate::ui::saves::{
     draw_load_list, draw_pilot_list, draw_save_choice, draw_save_details, draw_save_prompt,
 };

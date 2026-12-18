@@ -120,7 +120,7 @@ impl Shop {
             list_y,
             row_h,
             list_w,
-            x_num: x0 + 1 * ch,
+            x_num: x0 + ch,
             x_name: x0 + 4 * ch,
             x_price: x0 + (4 + NAME_CHARS + 1 + PRICE_CHARS) * ch,
             price_w: PRICE_CHARS,
@@ -138,7 +138,7 @@ impl Shop {
         let opt_h = (g.line + 4 * g.ts as i32).max(1);
         let mh = 2 * g.line + 4 * opt_h + g.line + 4 * g.ts as i32;
         let mx = ((self.win_w as i32 - mw as i32) / 2).max(0);
-        let my = ((g.top + g.content_bottom - mh as i32) / 2).max(0);
+        let my = ((g.top + g.content_bottom - mh) / 2).max(0);
         (mx + 2 * g.ch, my + 2 * g.line + i as i32 * opt_h, mw - 4 * g.ch as usize, opt_h as usize)
     }
 }

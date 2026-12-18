@@ -639,11 +639,10 @@ impl Flight {
     /// Применить отсчёт и флаг тоннеля из переданной памяти.
     fn apply_transition_sync(&mut self, mem: &[u8]) {
         self.transition.sync_hyperspace(mem);
-        if let Some(t) = &mut self.transition.hyperspace {
-            if t.warp && t.warp_initial_speed.is_none() {
+        if let Some(t) = &mut self.transition.hyperspace
+            && t.warp && t.warp_initial_speed.is_none() {
                 t.warp_initial_speed = Some(self.speed);
             }
-        }
         // Живая память может показать конец отсчёта раньше снимка сцены.
         // Тоннель всегда передний, даже если во время отсчёта был выбран другой
         // вид.
@@ -698,8 +697,8 @@ impl Flight {
             Some(live) => live as i32 == self.speed.round() as i32,
             None => true,
         };
-        if self.speed_resync && mem[Z80_SPEED_GAUGE] != 0 && live_speed_matches {
-            if mem[Z80_HIGH_DELTA_SPEED] as i32 == self.speed.round() as i32 {
+        if self.speed_resync && mem[Z80_SPEED_GAUGE] != 0 && live_speed_matches
+            && mem[Z80_HIGH_DELTA_SPEED] as i32 == self.speed.round() as i32 {
                 if self.just_launched && self.transition.kind() != Some(TransitionKind::Launch) {
                     self.just_launched = false;
                 }
@@ -710,7 +709,6 @@ impl Flight {
                     self.z80_fast_scroll = false;
                 }
             }
-        }
         self.cockpit_bar_magenta = z80_cockpit_bar_magenta(mem);
         self.cloak_active = mem
             .get(memory::Z80_CLOAKING_ON)

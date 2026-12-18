@@ -11,8 +11,10 @@ pub(super) const NEAR: f32 = 0.5;
 
 /// Направление вида из кабины.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default)]
 pub enum ViewDir {
     /// Вид вперёд (+Z)
+    #[default]
     Forward,
     /// Вид назад (-Z)
     Back,
@@ -22,11 +24,6 @@ pub enum ViewDir {
     Right,
 }
 
-impl Default for ViewDir {
-    fn default() -> Self {
-        ViewDir::Forward
-    }
-}
 
 impl ViewDir {
     /// Индекс крепления лазера в блоке командира: `PilotFrontLaser` + индекс.

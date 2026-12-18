@@ -194,16 +194,14 @@ pub(super) fn face_shapes(ship: &Ship, scr: &[(f32, f32, f32)], vis: &[bool]) ->
         // 16 гранями полубайт 0xF — обычный индекс 15. Одинаковые полубайты
         // не должны добавлять ребро в контур дважды (иначе правило
         // «чёт-нечёт» посчитает его дважды и оставит дырку).
-        if (f0 as usize) < ship.faces.len() {
-            if let Some(list) = face_edges.get_mut(f0 as usize) {
+        if (f0 as usize) < ship.faces.len()
+            && let Some(list) = face_edges.get_mut(f0 as usize) {
                 list.push((a, b));
             }
-        }
-        if f1 != f0 && (f1 as usize) < ship.faces.len() {
-            if let Some(list) = face_edges.get_mut(f1 as usize) {
+        if f1 != f0 && (f1 as usize) < ship.faces.len()
+            && let Some(list) = face_edges.get_mut(f1 as usize) {
                 list.push((a, b));
             }
-        }
     }
     let mut out = Vec::new();
     for (fi, _) in ship.faces.iter().enumerate() {
@@ -233,17 +231,15 @@ pub(super) fn face_shapes(ship: &Ship, scr: &[(f32, f32, f32)], vis: &[bool]) ->
         let style = ship.face_style(fi);
         // Непланарный четырёхугольник даёт мерцание painter's sort: делим на
         // два треугольника для заливки, сохраняя общий стиль/грань.
-        if vs.len() == 4 && plane_error > 0.002 {
-            if let Some(cycle) = trace_cycle(&edges) {
-                if cycle.len() == 4 {
+        if vs.len() == 4 && plane_error > 0.002
+            && let Some(cycle) = trace_cycle(&edges)
+                && cycle.len() == 4 {
                     for tri in [ [cycle[0], cycle[1], cycle[2]], [cycle[0], cycle[2], cycle[3]] ] {
                         let tedges = vec![(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])];
                         push_shape(&mut out, fi, tedges, scr, style);
                     }
                     continue;
                 }
-            }
-        }
         push_shape_with(&mut out, fi, edges, scr, style, plane, plane_error);
     }
     out
@@ -420,7 +416,7 @@ pub(super) fn fill_faces(
                 }
             }
             xs.sort_by(f32::total_cmp);
-            for pair in xs.chunks_exact(2) {
+            for pair in xs.as_chunks::<2>().0 {
                 let x_lo = ((pair[0] - 0.5).ceil() as i32).max(0);
                 let x_hi = ((pair[1] - 0.5).ceil() as i32 - 1).min(w - 1);
                 if x_lo <= x_hi {

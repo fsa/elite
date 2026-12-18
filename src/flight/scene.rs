@@ -123,7 +123,7 @@ impl ShipTints {
         if !model.tintable && model.name != "d_Cargo" {
             return None;
         }
-        let fresh = self.slots[idx].map_or(true, |prev| prev.model != model.addr);
+        let fresh = self.slots[idx].is_none_or(|prev| prev.model != model.addr);
         if fresh {
             // Обломки (`ShipSet2Alloys`) и выпавший груз сохраняют цвет
             // уничтоженного корабля: это его куски и его груз, а не новые

@@ -283,7 +283,7 @@ pub fn read_entries_from(path: &Path) -> io::Result<Vec<Entry>> {
         ));
     }
     let mut entries = Vec::with_capacity(count);
-    for chunk in bytes[HEADER_LEN..].chunks_exact(RECORD_LEN) {
+    for chunk in bytes[HEADER_LEN..].as_chunks::<RECORD_LEN>().0 {
         let mut off = 0;
         let name = sanitize_name(&fixed_string(&chunk[off..off + NAME_LEN]));
         off += NAME_LEN;
@@ -479,7 +479,7 @@ pub fn load_entry(machine: &mut Spectrum, entry: &Entry) {
 /// Имя экспортируемого файла: дата берётся из штампа записи.
 pub fn export_name(entry: &Entry) -> String {
     let stamp = DateTime::<Utc>::from_timestamp(entry.saved_at, 0)
-        .unwrap_or_else(|| Utc::now())
+        .unwrap_or_else(Utc::now)
         .format("%Y-%m-%d_%H-%M-%S");
     format!("elite-{stamp}.zxelite")
 }
