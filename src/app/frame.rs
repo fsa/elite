@@ -790,19 +790,26 @@ impl App<'_> {
                         // иначе индикаторы и 3D-сцена показывают разные моменты.
                         let mut values = cockpit::KLADOV_COCKPIT.read(self.machine.game_state());
                         values.blink = (self.machine.frames / 16) % 2 == 0;
-                        // В межпланетном пространстве мигают «стороны света»,
-                        // внутри системы — только наложенные круги солнца и
-                        // планеты. После вылета из межпланетного пространства
-                        // фаза больше не нужна: компас возвращается к обычным
-                        // цветам и не мигает.
-                        values.compass_blink_phase = if values.in_free_space
-                            || values.compass_bodies_overlap()
-                        {
-                            (self.visual_phase_start.elapsed().as_millis() / COMPASS_BLINK_MS) % 2
-                                == 0
-                        } else {
-                            true
-                        };
+                        if values.in_free_space {
+                            // Межсистемный компас: используем старый источник —
+                            // указатель компаса (`compass.x/y`), рассчитанный игрой.
+                            // Он двигается по кольцу при вращении, как до изменений.
+                            // Для осей карты сохраняем только знак (на случай отладки/тестов).
+                            values.compass_map_x = values.compass.x.signum();
+                            values.compass_map_y = if values.compass.y > 0 {
+                                -1 // север (вверх по карте)
+                            } else if values.compass.y < 0 {
+                                1 // юг (вниз по карте)
+                            } else {
+                                0
+                            };
+                        }
+                        // Мигание только при реальном наложении двух маркеров
+                        // (как солнце/планета). В межпланетном пространстве это
+                        // те же два направления, но нарисованные буквами.
+                        // Phase ticks always; drawing applies it only when markers overlap.
+                        values.compass_blink_phase =
+                            (self.visual_phase_start.elapsed().as_millis() / COMPASS_BLINK_MS) % 2 == 0;
                         if matches!(
                             self.flight.transition_kind(),
                             Some(crate::flight::TransitionKind::Launch)

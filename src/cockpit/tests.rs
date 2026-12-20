@@ -43,11 +43,15 @@ fn values(missiles: u8) -> CockpitValues {
         compass_station: CompassCircle::hidden(),
         compass_sun: CompassCircle::hidden(),
         in_free_space: false,
+        compass_free_ns: CompassCircle::hidden(),
+        compass_free_we: CompassCircle::hidden(),
         compass_blink_phase: true,
         radar: RadarContacts::empty(),
         missile_mode: MissileMode::Idle,
         station_near: false,
         ecm_on: false,
+        compass_map_x: 0,
+        compass_map_y: 0,
         blink: true,
     }
 }
@@ -773,99 +777,125 @@ fn compass_ring_and_pointer_follow_target() {
     assert_eq!(px(&up, cx, cy + 4 * unit), BACKGROUND);
 }
 
-/// В открытом космосе компас печатает оригинальные растры «стороны света»,
-/// а не зелёный круг: `sub_6F29` меняет знак вместе с целью `sub_FD02`.
-#[test]
-fn compass_in_free_space_draws_original_glyphs() {
-    let font = font();
-    let g = panel_geometry(1280, 960);
-    let cell = g.compass_cell();
-    let unit = (cell.w.min(cell.h) / 20).max(1);
-    let cx = cell.x + cell.w / 2;
-    let cy = cell.y + cell.h / 2;
-    let draw = |glyph: CompassGlyph| {
-        let mut v = values(MISSILE_SLOTS as u8);
-        v.in_free_space = true;
-        // Фаза выбирает пару знаков: солнце (`N/S`) или планету (`W/E`).
-        v.compass_blink_phase = matches!(glyph, CompassGlyph::SunFront | CompassGlyph::SunBack);
-        v.compass = Compass {
-            x: 0,
-            y: 0,
-            glyph,
-            visible: true,
-        };
-        let mut f = Frame::new(1280, 960);
-        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
-        f
-    };
-    let px = |f: &Frame, x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
+/// Оригинальные стилизованные буквы направлений (4x8), как в старом компасе.
+const GLYPH_N: [u8; 4] = [0x09, 0x1A, 0x2C, 0x48];
+const GLYPH_S: [u8; 4] = [0x0E, 0x10, 0x08, 0x70];
+const GLYPH_W: [u8; 4] = [0x41, 0x82, 0xB4, 0x58];
+const GLYPH_E: [u8; 4] = [0x0E, 0x1C, 0x20, 0x1C];
 
-    // CompassInd_N: солнце впереди.
-    let sun_front = draw(CompassGlyph::SunFront);
-    assert_eq!(px(&sun_front, cx, cy - 2 * unit), FRAME_COLOR);
-    // CompassInd_S: солнце позади — верхний ряд заполнен правее.
-    let sun_back = draw(CompassGlyph::SunBack);
-    assert_eq!(px(&sun_back, cx + unit, cy - 2 * unit), FRAME_COLOR);
-    assert_eq!(px(&sun_front, cx + unit, cy - 2 * unit), BACKGROUND);
-    // CompassInd_W: планета впереди; CompassInd_E: планета позади.
-    let planet_front = draw(CompassGlyph::PlanetFront);
-    assert_eq!(px(&planet_front, cx - 2 * unit, cy), FRAME_COLOR);
-    let planet_back = draw(CompassGlyph::PlanetBack);
-    assert_eq!(px(&planet_back, cx, cy - unit), FRAME_COLOR);
-
-    for f in [&sun_front, &sun_back, &planet_front, &planet_back] {
-        assert!(
-            !f.pixels().contains(&COMPASS_PLANET),
-            "в космосе компас не должен рисовать зелёный круг"
-        );
+/// Проверить растр буквы в заданной позиции компаса.
+fn assert_compass_glyph_at(
+    f: &Frame,
+    cx: i32,
+    cy: i32,
+    unit: i32,
+    px: i8,
+    py: i8,
+    color: u32,
+    glyph: &[u8; 4],
+) {
+    let x0 = cx + px as i32 * unit - 4 * unit;
+    let y0 = cy - py as i32 * unit - 2 * unit;
+    for (row, bits) in glyph.iter().enumerate() {
+        for col in 0..8 {
+            let expected = if bits & (0x80 >> col) != 0 {
+                color
+            } else {
+                BACKGROUND
+            };
+            let actual = f.pixels()[(y0 + row as i32 * unit) as usize * 1280
+                + (x0 + col as i32 * unit) as usize];
+            assert_eq!(actual, expected, "glyph pixel row={row}, col={col}");
+        }
     }
 }
 
-/// В межпланетном пространстве фаза мигания переключает знаки солнца и
-/// планеты. После выхода из него знаки исчезают, а круг цели снова зелёный.
+/// В межпланетном пространстве компас показывает растры `N/S/W/E` по логике
+/// планета/солнце: два направления, впереди/позади, но вместо кругов буквы.
+/// Источник позиции — старый указатель компаса (`compass.x/y`), поэтому знаки
+/// двигаются по кольцу при вращении. В каждый момент видны оба знака: N/S и W/E.
+/// In free space the compass shows N/S and W/E target-system markers at once.
+/// They come from the original phantom compass objects (`fsSunCrd*`/`fsPlCrd*`)
+/// projected like planet/sun compass dots, so they move around the compass.
 #[test]
-fn compass_free_space_blinking_stops_on_exit() {
+fn compass_in_free_space_draws_direction_letters() {
     let font = font();
     let g = panel_geometry(1280, 960);
     let cell = g.compass_cell();
     let unit = (cell.w.min(cell.h) / 20).max(1);
     let cx = cell.x + cell.w / 2;
     let cy = cell.y + cell.h / 2;
-    let draw = |free: bool, phase: bool| {
+    let draw = |ns_x: i8, ns_y: i8, ns_behind: bool, we_x: i8, we_y: i8, we_behind: bool| {
         let mut v = values(MISSILE_SLOTS as u8);
-        v.in_free_space = free;
-        v.compass_blink_phase = phase;
-        v.compass = Compass {
-            x: 0,
-            y: 0,
-            glyph: CompassGlyph::SunFront,
-            visible: true,
-        };
+        v.in_free_space = true;
+        v.compass_free_ns = CompassCircle { x: ns_x, y: ns_y, behind: ns_behind, visible: true };
+        v.compass_free_we = CompassCircle { x: we_x, y: we_y, behind: we_behind, visible: true };
+        v.compass_blink_phase = true;
         let mut f = Frame::new(1280, 960);
         Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
         f
     };
-    let px = |f: &Frame, x: i32, y: i32| f.pixels()[y as usize * 1280 + x as usize];
-    // Эти точки есть только в `CompassInd_N` и только в `CompassInd_W`.
-    let north = (cx, cy - 2 * unit);
-    let west = (cx - 4 * unit, cy);
 
-    let sun = draw(true, true);
-    assert_eq!(px(&sun, north.0, north.1), FRAME_COLOR);
-    assert_eq!(px(&sun, west.0, west.1), BACKGROUND);
+    let ne = draw(0, 6, false, 5, 0, false);
+    assert_compass_glyph_at(&ne, cx, cy, unit, 0, 6, super::compass::COMPASS_NORTH, &GLYPH_N);
+    assert_compass_glyph_at(&ne, cx, cy, unit, 5, 0, super::compass::COMPASS_WEST, &GLYPH_W);
 
-    let planet = draw(true, false);
-    assert_eq!(px(&planet, north.0, north.1), BACKGROUND);
-    assert_eq!(px(&planet, west.0, west.1), FRAME_COLOR);
+    let sw = draw(0, -5, true, -6, 0, true);
+    assert_compass_glyph_at(&sw, cx, cy, unit, 0, -5, super::compass::COMPASS_SOUTH, &GLYPH_S);
+    assert_compass_glyph_at(&sw, cx, cy, unit, -6, 0, super::compass::COMPASS_EAST, &GLYPH_E);
 
-    let in_system = draw(false, false);
-    assert_ne!(px(&in_system, north.0, north.1), FRAME_COLOR);
-    assert_ne!(px(&in_system, west.0, west.1), FRAME_COLOR);
-    assert_eq!(px(&in_system, cx, cy), COMPASS_PLANET);
+    for f in [&ne, &sw] {
+        assert!(!f.pixels().contains(&COMPASS_PLANET));
+        assert!(!f.pixels().contains(&COMPASS_STATION));
+    }
 }
+#[test]
+fn compass_free_space_blinks_only_on_diagonal_overlap() {
+    let font = font();
+    let g = panel_geometry(1280, 960);
+    let cell = g.compass_cell();
+    let unit = (cell.w.min(cell.h) / 20).max(1);
+    let cx = cell.x + cell.w / 2;
+    let cy = cell.y + cell.h / 2;
+    let draw = |ns: CompassCircle, we: CompassCircle, phase: bool| {
+        let mut v = values(MISSILE_SLOTS as u8);
+        v.in_free_space = true;
+        v.compass_free_ns = ns;
+        v.compass_free_we = we;
+        v.compass_blink_phase = phase;
+        let mut f = Frame::new(1280, 960);
+        Cockpit::new().draw(&mut f, &font, CockpitStyle::NORMAL, &v);
+        f
+    };
 
-/// Компас берёт готовый указатель из переменных `PrintCompass`, а не
-/// пересчитывает цель сам: так нативный вид совпадает с экраном Z80.
+    let both = draw(
+        CompassCircle { x: 0, y: 6, behind: false, visible: true },
+        CompassCircle { x: 6, y: 0, behind: false, visible: true },
+        true,
+    );
+    assert_compass_glyph_at(&both, cx, cy, unit, 0, 6, super::compass::COMPASS_NORTH, &GLYPH_N);
+    assert_compass_glyph_at(&both, cx, cy, unit, 6, 0, super::compass::COMPASS_WEST, &GLYPH_W);
+
+    // Real overlap: alternate which marker is on top (same blink phase as sun/planet).
+    let phase_on = draw(
+        CompassCircle { x: 3, y: 3, behind: false, visible: true },
+        CompassCircle { x: 3, y: 3, behind: false, visible: true },
+        true,
+    );
+    let phase_off = draw(
+        CompassCircle { x: 3, y: 3, behind: false, visible: true },
+        CompassCircle { x: 3, y: 3, behind: false, visible: true },
+        false,
+    );
+    // Row 0, col 7 is set in both N and W glyphs; top marker should win.
+    let x0 = cx + 3 * unit - 4 * unit;
+    let y0 = cy - 3 * unit - 2 * unit;
+    let idx = (y0 as usize) * 1280 + (x0 + 7 * unit) as usize;
+    assert_eq!(phase_on.pixels()[idx], super::compass::COMPASS_NORTH);
+    assert_eq!(phase_off.pixels()[idx], super::compass::COMPASS_WEST);
+    assert_ne!(phase_on.pixels(), phase_off.pixels());
+}
+/// ����?��?�ؐ�'�<�?����' �Ő�>�? �?���?: �'���� �?���'��?�?�<�� �?��? �?�?�?�����?����' �? �?��?���?�?�? Z80.
 #[test]
 fn compass_reads_pointer_from_memory() {
     let l = KLADOV_COCKPIT;

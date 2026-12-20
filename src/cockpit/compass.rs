@@ -7,25 +7,21 @@ use super::palette::{
     BACKGROUND, COMPASS_PLANET, COMPASS_STATION, COMPASS_SUN, CockpitStyle,
 };
 use super::values::{
-    COMPASS_CIRCLE_MAX_OFFSET, COMPASS_CIRCLE_RADIUS_X2, CockpitValues, Compass, CompassCircle,
-    CompassGlyph,
+    COMPASS_CIRCLE_MAX_OFFSET, COMPASS_CIRCLE_RADIUS_X2, CockpitValues, CompassCircle,
 };
 
-/// Растры указателя компаса из таблицы `CompassInd*` оригинала.
-///
-/// Это 4 строки по 8 пикселей. `RenewCompass` сдвигает байт строки в
-/// трёхбайтовом окне, поэтому знак может уходить за центр кольца на 8 точек.
-/// В открытом космосе `sub_6F29` выбирает один из четырёх последних растров:
-/// `N` — солнце впереди, `S` — солнце позади, `W` — планета впереди,
-/// `E` — планета позади. Первые два — обычный ромб и полый квадрат.
-const COMPASS_GLYPHS: [[u8; 4]; 6] = [
-    [0x18, 0x3C, 0x3C, 0x18], // CompassIndFill
-    [0x3C, 0x24, 0x24, 0x3C], // CompassIndEmpty
-    [0x09, 0x1A, 0x2C, 0x48], // CompassInd_N
-    [0x0E, 0x10, 0x08, 0x70], // CompassInd_S
-    [0x41, 0x82, 0xB4, 0x58], // CompassInd_W
-    [0x0E, 0x1C, 0x20, 0x1C], // CompassInd_E
-];
+/// Оригинальные растры направлений из таблицы `CompassInd*`.
+/// 4 строки по 8 пикселей, как в ZX-версии.
+const COMPASS_N_GLYPH: [u8; 4] = [0x09, 0x1A, 0x2C, 0x48];
+const COMPASS_S_GLYPH: [u8; 4] = [0x0E, 0x10, 0x08, 0x70];
+const COMPASS_W_GLYPH: [u8; 4] = [0x41, 0x82, 0xB4, 0x58];
+const COMPASS_E_GLYPH: [u8; 4] = [0x0E, 0x1C, 0x20, 0x1C];
+
+/// Цвета букв направлений межсистемного компаса.
+pub(super) const COMPASS_NORTH: u32 = 0xFF7A_9CFF; // север (вверх по карте)
+pub(super) const COMPASS_SOUTH: u32 = 0xFFFF_D75A; // юг (вниз по карте)
+pub(super) const COMPASS_WEST: u32 = 0xFF5A_D7FF; // запад (влево по карте)
+pub(super) const COMPASS_EAST: u32 = 0xFF7A_FF7A; // восток (вправо по карте)
 
 /// Режим круглого компаса в нативном кокпите.
 ///
@@ -35,11 +31,11 @@ const COMPASS_GLYPHS: [[u8; 4]; 6] = [
 /// режиме внутри системы показывается один круг цели, окрашенный по тому же
 /// правилу: зелёный для планеты, синеватый для станции. При подлёте к станции
 /// дополнительный режим берёт тот же круг, что и обычный. В межпланетном
-/// пространстве печатаются оригинальные растры «стороны света» (`N/S/W/E`) и
-/// круги тел не показываются; по фазе [`CockpitValues::compass_blink_phase`]
-/// чередуются пары знаков солнца и планеты. Внутри системы пока солнце и
-/// планета не накладываются, они просто видны одновременно; при наложении
-/// меняется порядок отрисовки, чтобы оба тела оставались различимы.
+/// пространстве круги тел не показываются: компас становится указателем на
+/// целевую систему (как направление на суперпланету). Буквы `N/S/W/E`
+/// показывают направление по осям карты галактики. Мигание используется
+/// только когда по обеим осям есть ненулевое направление и знаки должны
+/// показываться по очереди (аналог наложения солнца и планеты).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[derive(Default)]
 pub enum CompassView {
@@ -92,18 +88,12 @@ pub(super) fn draw(
         f.circle(cx, cy, (radius - k).max(0), style.line);
     }
     if values.in_free_space {
-        // Межпланетное пространство: исходные растры «стороны света». Фаза
-        // переключает пары солнца и планеты, как это делает оригинальный
-        // `sub_FD02`, но с фиксированным интервалом по настенным часам.
-        draw_free_space_glyph(
-            f,
-            cx,
-            cy,
-            unit,
-            style.line,
-            &values.compass,
-            values.compass_blink_phase,
-        );
+        // Межпланетное пространство: два направления как планета+солнце.
+        // Источник позиции — старый указатель компаса (`compass.x/y`),
+        // поэтому буквы двигаются по кольцу при вращении.
+        // Направление 1 (вертикаль): N впереди, S позади.
+        // Направление 2 (горизонталь): E впереди, W позади.
+        draw_free_space_directions(f, cx, cy, unit, values);
         return;
     }
     if view == CompassView::Bodies {
@@ -137,56 +127,95 @@ pub(super) fn draw(
     }
 }
 
-/// Мигающий знак стороны света в межпланетном пространстве.
+/// Directions in interstellar (free) space.
 ///
-/// Оригинал переключает цель `sub_FD02` каждый кадр Z80, поэтому знаки солнца
-/// (`N/S`) и планеты (`W/E`) сменяются слишком часто. Здесь пары чередуются по
-/// [`CockpitValues::compass_blink_phase`], а признак «позади» берётся из
-/// текущего растра `PrintCompass`.
-fn draw_free_space_glyph(
+/// The original game alternates two phantom coordinate objects (`fsSunCrd*` /
+/// `fsPlCrd*`) through the normal compass projection (`PrintCompass` ->
+/// `CalcNewCrdObj_Pl`/`RenewCompass`). We read both projected circles and show
+/// them simultaneously (user-facing requirement): one N/S marker and one W/E
+/// marker. Each moves like a planet/sun compass dot.
+fn draw_free_space_directions(f: &mut Frame, cx: i32, cy: i32, unit: i32, values: &CockpitValues) {
+    let ns = direction_from_circle(
+        &values.compass_free_ns,
+        COMPASS_N_GLYPH,
+        COMPASS_NORTH,
+        COMPASS_S_GLYPH,
+        COMPASS_SOUTH,
+    );
+    let we = direction_from_circle(
+        &values.compass_free_we,
+        COMPASS_W_GLYPH,
+        COMPASS_WEST,
+        COMPASS_E_GLYPH,
+        COMPASS_EAST,
+    );
+
+    // Blink only on real overlap (same phase cadence as sun/planet overlap).
+    // Draw only one marker per phase to avoid glyph color mixing on overlap.
+    let overlap = ns.x == we.x && ns.y == we.y && ns.behind == we.behind;
+    if overlap {
+        if values.compass_blink_phase {
+            draw_marker(f, cx, cy, unit, &ns);
+        } else {
+            draw_marker(f, cx, cy, unit, &we);
+        }
+        return;
+    }
+
+    draw_marker(f, cx, cy, unit, &ns);
+    draw_marker(f, cx, cy, unit, &we);
+}
+
+fn direction_from_circle(
+    circle: &CompassCircle,
+    front_glyph: [u8; 4],
+    front_color: u32,
+    back_glyph: [u8; 4],
+    back_color: u32,
+) -> DirectionMarker {
+    DirectionMarker {
+        x: circle.x,
+        y: circle.y,
+        front_glyph,
+        front_color,
+        back_glyph,
+        back_color,
+        behind: circle.behind,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DirectionMarker {
+    x: i8,
+    y: i8,
+    front_glyph: [u8; 4],
+    front_color: u32,
+    back_glyph: [u8; 4],
+    back_color: u32,
+    behind: bool,
+}
+
+fn draw_marker(f: &mut Frame, cx: i32, cy: i32, unit: i32, marker: &DirectionMarker) {
+    let (glyph, color) = if marker.behind {
+        (marker.back_glyph, marker.back_color)
+    } else {
+        (marker.front_glyph, marker.front_color)
+    };
+    draw_glyph_at(f, cx, cy, unit, marker.x, marker.y, color, &glyph);
+}
+fn draw_glyph_at(
     f: &mut Frame,
     cx: i32,
     cy: i32,
     unit: i32,
+    px: i8,
+    py: i8,
     color: u32,
-    pointer: &Compass,
-    blink_phase: bool,
+    glyph: &[u8; 4],
 ) {
-    let behind = pointer.glyph.is_behind();
-    let glyph = if blink_phase {
-        if behind {
-            CompassGlyph::SunBack
-        } else {
-            CompassGlyph::SunFront
-        }
-    } else if behind {
-        CompassGlyph::PlanetBack
-    } else {
-        CompassGlyph::PlanetFront
-    };
-    draw_glyph(f, cx, cy, unit, color, &Compass { glyph, ..*pointer });
-}
-
-/// Растр указателя из `CompassInd*` в открытом космосе.
-///
-/// В оригинале байт строки занимает 8 пикселей, а смещение `-8..=8` сдвигает
-/// его в трёхбайтовом окне. Нативный компас рисует те же 8 колонок, поэтому
-/// левый край знака отстоит от центра на 4 точки.
-fn draw_glyph(f: &mut Frame, cx: i32, cy: i32, unit: i32, color: u32, pointer: &Compass) {
-    if !pointer.visible {
-        return;
-    }
-    let index = match pointer.glyph {
-        CompassGlyph::Filled => 0,
-        CompassGlyph::Empty => 1,
-        CompassGlyph::SunFront => 2,
-        CompassGlyph::SunBack => 3,
-        CompassGlyph::PlanetFront => 4,
-        CompassGlyph::PlanetBack => 5,
-    };
-    let x0 = cx + pointer.x as i32 * unit - 4 * unit;
-    let y0 = cy - pointer.y as i32 * unit - 2 * unit;
-    for (row, bits) in COMPASS_GLYPHS[index].iter().enumerate() {
+    let x0 = cx + px as i32 * unit - 4 * unit;
+    let y0 = cy - py as i32 * unit - 2 * unit;
+    for (row, bits) in glyph.iter().enumerate() {
         for col in 0..8 {
             if bits & (0x80 >> col) != 0 {
                 f.fill_rect(
