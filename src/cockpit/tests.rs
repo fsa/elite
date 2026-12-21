@@ -876,7 +876,7 @@ fn compass_free_space_blinks_only_on_diagonal_overlap() {
     assert_compass_glyph_at(&both, cx, cy, unit, 0, 6, super::compass::COMPASS_NORTH, &GLYPH_N);
     assert_compass_glyph_at(&both, cx, cy, unit, 6, 0, super::compass::COMPASS_WEST, &GLYPH_W);
 
-    // Real overlap: alternate which marker is on top (same blink phase as sun/planet).
+    // Real overlap: show one marker per phase (no mixed overlap colors).
     let phase_on = draw(
         CompassCircle { x: 3, y: 3, behind: false, visible: true },
         CompassCircle { x: 3, y: 3, behind: false, visible: true },
@@ -887,13 +887,15 @@ fn compass_free_space_blinks_only_on_diagonal_overlap() {
         CompassCircle { x: 3, y: 3, behind: false, visible: true },
         false,
     );
-    // Row 0, col 7 is set in both N and W glyphs; top marker should win.
     let x0 = cx + 3 * unit - 4 * unit;
     let y0 = cy - 3 * unit - 2 * unit;
     let idx = (y0 as usize) * 1280 + (x0 + 7 * unit) as usize;
     assert_eq!(phase_on.pixels()[idx], super::compass::COMPASS_NORTH);
     assert_eq!(phase_off.pixels()[idx], super::compass::COMPASS_WEST);
-    assert_ne!(phase_on.pixels(), phase_off.pixels());
+    assert!(phase_on.pixels().contains(&super::compass::COMPASS_NORTH));
+    assert!(!phase_on.pixels().contains(&super::compass::COMPASS_WEST));
+    assert!(phase_off.pixels().contains(&super::compass::COMPASS_WEST));
+    assert!(!phase_off.pixels().contains(&super::compass::COMPASS_NORTH));
 }
 /// ����?��?�ؐ�'�<�?����' �Ő�>�? �?���?: �'���� �?���'��?�?�<�� �?��? �?�?�?�����?����' �? �?��?���?�?�? Z80.
 #[test]

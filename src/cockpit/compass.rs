@@ -150,10 +150,10 @@ fn draw_free_space_directions(f: &mut Frame, cx: i32, cy: i32, unit: i32, values
         COMPASS_EAST,
     );
 
-    // Blink only on real overlap (same phase cadence as sun/planet overlap).
-    // Draw only one marker per phase to avoid glyph color mixing on overlap.
-    let overlap = ns.x == we.x && ns.y == we.y && ns.behind == we.behind;
-    if overlap {
+    // Blink only on real visual overlap (same phase cadence as sun/planet overlap).
+    // Show one marker per phase: drawing both interleaves glyph pixels and looks
+    // like a wrong mixed color.
+    if markers_overlap(&ns, &we) {
         if values.compass_blink_phase {
             draw_marker(f, cx, cy, unit, &ns);
         } else {
@@ -164,6 +164,13 @@ fn draw_free_space_directions(f: &mut Frame, cx: i32, cy: i32, unit: i32, values
 
     draw_marker(f, cx, cy, unit, &ns);
     draw_marker(f, cx, cy, unit, &we);
+}
+
+fn markers_overlap(a: &DirectionMarker, b: &DirectionMarker) -> bool {
+    // Blink when the two 8x4 glyph rectangles intersect. This catches both full
+    // overlap and partial crossings. Rectangle overlap (not pixel overlap) avoids
+    // mixed/interleaved colors from sparse glyph bitmaps.
+    (a.x as i32 - b.x as i32).abs() < 8 && (a.y as i32 - b.y as i32).abs() < 4
 }
 
 fn direction_from_circle(
