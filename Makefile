@@ -7,5 +7,7 @@ debug:
 	cargo run --release -- --debug $(ARGS)
 
 test:
-	python3 tools/make_kladov_image.py
 	cargo test --release
+
+kladov_image:
+	python3 tools/make_kladov_image.py
