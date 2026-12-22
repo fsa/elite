@@ -475,6 +475,12 @@ struct App<'a> {
     ctrl: bool,
     /// Зажата ли Alt (для переключения полного экрана по Alt+Enter).
     alt: bool,
+    /// Физически удерживается левая/правая клавиша Alt.
+    /// Нужен отдельно от модификаторов: на Windows правый Alt (AltGr) может
+    /// не выставлять ALT-модификатор, но события клавиши всё равно приходят.
+    alt_physical: bool,
+    /// Последнее состояние ALT-модификатора от оконной системы.
+    alt_mod: bool,
     /// Множитель эмуляции Z80: во сколько раз больше кадров Z80 выполняется за
     /// один кадр показа. На отрисовку это не влияет.
     speed_multiplier: u32,
@@ -617,6 +623,8 @@ impl<'a> App<'a> {
             kempston: [false; 4],
             ctrl: false,
             alt: false,
+            alt_physical: false,
+            alt_mod: false,
             speed_multiplier: SPEED_MULTIPLIER_MIN,
             speed_toggle_value: SPEED_MULTIPLIER_MIN,
             debug_panel: opts.debug,

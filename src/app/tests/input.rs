@@ -117,6 +117,28 @@ fn alt_d_toggles_debug_panel() {
     assert!(!debug_app.debug_panel);
 }
 
+/// Долгое удержание Alt+W не должно превращаться в одиночную `W` в игре:
+/// автоповтор горячей клавиши поглощается, а символ `W` остаётся отжатым.
+#[test]
+fn alt_hotkey_repeat_does_not_leak_letter_to_matrix() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.alt = true;
+
+    // Первое нажатие меняет множитель.
+    app.key_event(KeyCode::KeyW, true, false);
+    assert_eq!(app.speed_multiplier, 2);
+    assert!(!app.matrix[2][1], "W must not stay pressed in ZX matrix");
+
+    // Автоповтор при удержании Alt+W не должен ни менять множитель, ни
+    // отправлять `W` в игру.
+    for _ in 0..10 {
+        app.key_event(KeyCode::KeyW, true, true);
+    }
+    assert_eq!(app.speed_multiplier, 2);
+    assert!(!app.matrix[2][1], "W must not leak to ZX matrix on repeat");
+}
+
 /// За один кадр показа выполняется ровно `speed_multiplier` кадров Z80.
 #[test]
 fn emulation_frames_follow_speed_multiplier() {

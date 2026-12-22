@@ -528,29 +528,35 @@ impl App<'_> {
     /// Горячие клавиши множителя эмуляции: `Alt+W` — увеличить, `Alt+S` —
     /// уменьшить, `Alt+X` — включить/выключить последнее заданное значение.
     fn handle_speed_hotkey(&mut self, code: KeyCode, repeat: bool) -> bool {
-        if !self.alt || repeat {
+        if !self.alt {
             return false;
         }
         match code {
             KeyCode::KeyW => {
-                self.change_speed_multiplier(1);
+                if !repeat {
+                    self.change_speed_multiplier(1);
+                }
                 self.release_pressed(code);
                 true
             }
             KeyCode::KeyS => {
-                self.change_speed_multiplier(-1);
+                if !repeat {
+                    self.change_speed_multiplier(-1);
+                }
                 self.release_pressed(code);
                 true
             }
             KeyCode::KeyX => {
-                if self.speed_multiplier == SPEED_MULTIPLIER_MIN {
-                    // Пока ускорение не задавали, Alt+X ничего не делает.
-                    if self.speed_toggle_value > SPEED_MULTIPLIER_MIN {
-                        self.speed_multiplier = self.speed_toggle_value;
+                if !repeat {
+                    if self.speed_multiplier == SPEED_MULTIPLIER_MIN {
+                        // Пока ускорение не задавали, Alt+X ничего не делает.
+                        if self.speed_toggle_value > SPEED_MULTIPLIER_MIN {
+                            self.speed_multiplier = self.speed_toggle_value;
+                        }
+                    } else {
+                        self.speed_toggle_value = self.speed_multiplier;
+                        self.speed_multiplier = SPEED_MULTIPLIER_MIN;
                     }
-                } else {
-                    self.speed_toggle_value = self.speed_multiplier;
-                    self.speed_multiplier = SPEED_MULTIPLIER_MIN;
                 }
                 self.release_pressed(code);
                 true
@@ -1438,10 +1444,13 @@ impl App<'_> {
     /// Системные и глобальные клавиши: полноэкранный режим, возврат из
     /// эмулятора, экран сохранения/загрузки, пауза Кладова, редактор сейва.
     fn handle_global_keys(&mut self, code: KeyCode, repeat: bool) -> bool {
-        // Alt+Enter — переключение полноэкранного режима во всех режимах.
+        // Alt+Enter - переключение полноэкранного режима во всех режимах.
         // F11 в игре не используется и в эмулятор не уходит.
-        if code == KeyCode::Enter && self.alt && !repeat {
-            self.toggle_fullscreen();
+        if code == KeyCode::Enter && self.alt {
+            self.release_pressed(code);
+            if !repeat {
+                self.toggle_fullscreen();
+            }
             return true;
         }
         // Alt+D — показать/скрыть отладочную полосу справа во всех режимах.
@@ -1491,9 +1500,12 @@ impl App<'_> {
             return true;
         }
         // Alt+E — открыть/закрыть редактор сейва (секретная комбинация). Игра на паузе, пока открыт.
-        if code == KeyCode::KeyE && self.alt && !repeat {
-            // `intro_seen` взведён на заставке: до входа в игру комбинация
-            // не должна открывать редактор.
+        if code == KeyCode::KeyE && self.alt {
+            self.release_pressed(code);
+            if repeat {
+                return true;
+            }
+            // `intro_seen` означает заставку: в интро редактор не открываем.
             if self.machine.intro_seen {
                 return true;
             }
