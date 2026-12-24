@@ -157,9 +157,12 @@ pub(super) fn draw_station(
     // Белое кольцо-выход рисуется последним: в начале оно обводит выход,
     // а к концу труба заканчивается, и кольцо пролетает мимо камеры. Радиус
     // не ограничиваем краем вида: кольцо должно раскрыться до углов и уйти
-    // за них само, а не оборваться на половинном размере.
-    if let Some(r) = gate_r {
-        draw_thick_circle(frame, cx, cy, r, (s / 2).max(1), STATION_RING_COLOR);
+    // за них само, а не оборваться на половинном размере. Когда кольцо
+    // полностью ушло за углы, рисовать его не нужно: в конце ролика радиус
+    // стремится к бесконечности, а окружность строится за O(r).
+    let thickness = (s / 2).max(1);
+    if let Some(r) = visible_gate_radius(gate_r, max_r, thickness) {
+        draw_thick_circle(frame, cx, cy, r, thickness, STATION_RING_COLOR);
     }
 }
 
@@ -256,7 +259,7 @@ pub(super) fn draw_hyperspace(
         s,
         &HYPERSPACE_TUNNEL,
     );
-    if let Some(r) = gate_r.filter(|&r| r <= max_r) {
+    if let Some(r) = visible_gate_radius(gate_r, max_r, 0) {
         draw_thick_circle(frame, cx, cy, r, (s / 2).max(1), WARP_RING_COLOR);
     }
 }
@@ -329,6 +332,15 @@ fn draw_tunnel_rings(
     for r in tunnel_ring_radii(inner_r, max_r, ring_ratio, elapsed, tunnel) {
         draw_thick_circle(frame, cx, cy, r as f32, thickness, tunnel.color);
     }
+}
+
+/// Радиус кольца-выхода, которое ещё может задеть вид, либо `None`.
+///
+/// К концу ролика расстояние до выхода стремится к нулю, а радиус — к
+/// бесконечности. Окружность строится за O(r), поэтому кольцо, полностью
+/// ушедшее за углы вида, не рисуется.
+fn visible_gate_radius(gate_r: Option<f32>, max_r: f32, thickness: i32) -> Option<f32> {
+    gate_r.filter(|&r| r <= max_r + thickness as f32)
 }
 
 /// Окружность толщиной `thickness` пикселей, растущая внутрь от `r`.
@@ -493,6 +505,29 @@ mod tests {
         assert!(
             frame.pixels().iter().all(|&p| p == BG),
             "кольцо обрезалось на краю вида"
+        );
+    }
+
+    #[test]
+    fn exit_ring_is_skipped_after_leaving_the_view() {
+        let (w, h) = (1600usize, 900usize);
+        let max_r = ((w * w + h * h) as f32).sqrt() * 0.5;
+        let thickness = 3;
+        assert_eq!(
+            visible_gate_radius(Some(max_r), max_r, thickness),
+            Some(max_r),
+            "кольцо у края вида не должно пропадать"
+        );
+        assert!(
+            visible_gate_radius(Some(max_r + thickness as f32 + 1.0), max_r, thickness).is_none(),
+            "кольцо за углами вида не должно рисоваться"
+        );
+        let planet_r = h as f32 * STATION_PLANET_RADIUS;
+        let almost_end = station_gate_radius(planet_r, STATION_EXIT_TIME - 0.000_001);
+        assert!(almost_end.is_some_and(|r| r > max_r * 100.0));
+        assert!(
+            visible_gate_radius(almost_end, max_r, thickness).is_none(),
+            "в конце ролика кольцо с огромным радиусом должно пропускаться"
         );
     }
 
