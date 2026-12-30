@@ -257,6 +257,7 @@ impl MissionInfo {
     ///
     /// Значения повторяют коды original: строки миссий и войны раньше были на
     /// странице commander, но там их заменила подсказка о действии по `Y`.
+    #[allow(dead_code)]
     pub fn rows(&self) -> Vec<(&'static str, String)> {
         let first = if self.ext_weapon & 0x20 != 0 {
             "passengers aboard"

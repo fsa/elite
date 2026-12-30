@@ -145,6 +145,12 @@ pub fn commander_block(m: &Spectrum, layout: SaveLayout) -> &[u8] {
     &m.mem[a..a + layout.commander_len]
 }
 
+/// Изменяемый блок командира в памяти эмулятора.
+pub fn commander_block_mut(m: &mut Spectrum, layout: SaveLayout) -> &mut [u8] {
+    let a = layout.pilot_name as usize;
+    &mut m.mem[a..a + layout.commander_len]
+}
+
 /// Смещение поля `PilotDataOfSun` (9 байт координат солнца) внутри блока
 /// командира: у Кладова `unk_D28F` = `aJameson_1`+93.
 pub(crate) const SUN_FIELD_OFF: usize = 93;

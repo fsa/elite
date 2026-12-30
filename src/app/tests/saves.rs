@@ -1,66 +1,478 @@
 use super::*;
+use winit::event::MouseButton;
 
-/// Деньги в редакторе — сумма двух половин блока командира. Стрелки и
-/// ввод меняют её целиком и не затирают соседние поля (`PilotRnd`, груз).
+/// Экран Alt+E показывает живые значения блока командира из памяти
+/// эмулятора и позволяет перемещать указатель по строкам, не изменяя память.
 #[test]
-fn save_editor_cash_uses_both_halves() {
+fn alt_e_shows_live_memory_and_moves_selection() {
     let opts = test_options();
     let mut app = App::new(boot(), &opts);
     let p = save_layout_kladov().pilot_name as usize;
-    app.machine.mem[p + 18..p + 20].copy_from_slice(&327u16.to_le_bytes());
-    app.machine.mem[p + 20..p + 22].copy_from_slice(&9868u16.to_le_bytes());
-    app.machine.mem[p + 22] = 0xA5; // PilotRnd
-    app.machine.mem[p + 23] = 0x5A; // первый товар груза
+    app.machine.mem[p..p + 10].copy_from_slice(b"JAMESON   ");
+    app.machine.mem[p + 0x12..p + 0x14].copy_from_slice(&0u16.to_le_bytes());
+    app.machine.mem[p + 0x14..p + 0x16].copy_from_slice(&500u16.to_le_bytes());
+    app.machine.intro_seen = false;
+    app.alt = true;
 
+    app.key_event(KeyCode::KeyE, true, false);
+    app.alt = false;
+    assert!(app.save_editor_open, "Alt+E открыл экран памяти");
+    assert_eq!(app.save_editor_sel, 0);
+
+    let layout = save_layout_kladov();
+    let rows = crate::ui::saves::details_rows(native::commander_block(&app.machine, layout));
+    assert_eq!(rows[0], ("Pilot Name".to_string(), "JAMESON".to_string()));
+    assert!(rows.contains(&("Credits".to_string(), "50.0".to_string())));
+
+    app.key_event(KeyCode::ArrowDown, true, false);
+    assert_eq!(app.save_editor_sel, 1);
+    let page = crate::ui::saves::memory_details_capacity(&app.machine.hd);
+    app.key_event(KeyCode::PageDown, true, false);
+    assert_eq!(app.save_editor_sel, 1 + page);
+    app.key_event(KeyCode::End, true, false);
+    assert_eq!(app.save_editor_sel, rows.len() - 1);
+    assert!(app.save_editor_scroll > 0, "End прокрутил список");
+    app.key_event(KeyCode::Home, true, false);
+    assert_eq!(app.save_editor_sel, 0);
+    assert_eq!(app.save_editor_scroll, 0);
+    app.key_event(KeyCode::ArrowUp, true, false);
+    assert_eq!(
+        app.save_editor_sel,
+        0,
+        "вверх от первой строки не выходит за границу"
+    );
+
+    // Enter на редактируемой строке «Pilot Name» открывает форму, память не меняется.
+    let before = native::commander_block(&app.machine, layout).to_vec();
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(app.save_editor_form.is_some(), "Enter не открыл форму имени");
+    assert_eq!(
+        native::commander_block(&app.machine, layout),
+        before.as_slice()
+    );
+    assert!(app.save_editor_open, "форма оставила экран открытым");
+
+    // Первый Esc закрывает форму, второй — сам экран памяти.
+    app.key_event(KeyCode::Escape, true, false);
+    assert!(app.save_editor_form.is_none(), "Esc не закрыл форму");
+    assert!(app.save_editor_open, "Esc из формы не должен закрывать список");
+    assert_eq!(
+        native::commander_block(&app.machine, layout),
+        before.as_slice(),
+        "отмена формы не должна менять память"
+    );
+    app.key_event(KeyCode::Escape, true, false);
+    assert!(!app.save_editor_open, "Esc закрыл экран памяти");
+}
+
+/// Клик по строке экрана Alt+E перемещает указатель на эту строку.
+#[test]
+fn alt_e_click_selects_row() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.hd.resize(1024, 768);
     app.save_editor_open = true;
-    app.save_editor_sel = 1;
+
+    assert!(
+        crate::ui::saves::memory_details_capacity(&app.machine.hd) >= 3,
+        "на экране помещается несколько строк"
+    );
+    let c = 8 * (768 / 300) as i32;
+    let first_y = (c / 8).max(1) + c + c * 5;
+    let x = c * 3;
+
+    app.cursor_x = x as f64;
+    app.cursor_y = (first_y + c) as f64;
+    assert!(app.click_memory_details(MouseButton::Left, true));
+    assert_eq!(app.save_editor_sel, 1);
+
+    app.cursor_y = (first_y + 2 * c) as f64;
+    assert!(app.click_memory_details(MouseButton::Left, true));
+    assert_eq!(app.save_editor_sel, 2);
+
+    // Клик выше списка и отпускание кнопки указатель не меняют.
+    app.cursor_y = 0.0;
+    app.click_memory_details(MouseButton::Left, true);
+    assert_eq!(app.save_editor_sel, 2);
+    app.cursor_y = (first_y + c) as f64;
+    app.click_memory_details(MouseButton::Left, false);
+    assert_eq!(app.save_editor_sel, 2);
+}
+
+/// Выбирает строку списка Alt+E по её подписи.
+fn select_alt_e_row(app: &mut App<'_>, label: &str) {
+    let layout = save_layout_kladov();
+    let rows = crate::ui::saves::details_rows(native::commander_block(&app.machine, layout));
+    let idx = rows
+        .iter()
+        .position(|(l, _)| l == label)
+        .unwrap_or_else(|| panic!("строка «{label}» не найдена в details_rows"));
+    app.save_editor_sel = idx;
+    app.save_editor_ensure_visible(rows.len());
+}
+
+fn press_keys(app: &mut App<'_>, keys: &[KeyCode]) {
+    for &k in keys {
+        app.key_event(k, true, false);
+    }
+}
+
+fn clear_form_input(app: &mut App<'_>) {
+    for _ in 0..20 {
+        app.key_event(KeyCode::Backspace, true, false);
+    }
+    assert_eq!(app.save_editor_form.as_ref().map(|f| f.input.as_str()), Some(""));
+}
+
+/// Enter открывает форму только у редактируемых строк из старого редактора;
+/// для разделов и производных строк Enter ничего не делает.
+#[test]
+fn alt_e_enter_opens_form_only_for_editable_rows() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.intro_seen = false;
+    app.save_editor_open = true;
+
+    for label in [
+        "Hyperjumps",
+        "Rating",
+        "Rating Bytes",
+        "Rank",
+        "Cargo",
+        "Lasers",
+        "Equipment",
+        "Pilot Name",
+    ] {
+        select_alt_e_row(&mut app, label);
+        app.key_event(KeyCode::Enter, true, false);
+        let expected = label == "Pilot Name";
+        assert_eq!(
+            app.save_editor_form.is_some(),
+            expected,
+            "неожиданный результат Enter на строке «{label}»"
+        );
+        app.save_editor_form = None;
+    }
+
+    for label in [
+        "Pilot Name",
+        "Credits",
+        "Fuel",
+        "Missiles",
+        "Legal Status",
+        "Rating Points",
+        "War Flag",
+        "War End",
+        "Rank Stage",
+        "Rating2 Raw",
+        "Free Cargo",
+        "  Front Slot",
+        "  Rear Slot",
+        "  Left Slot",
+        "  Right Slot",
+    ] {
+        select_alt_e_row(&mut app, label);
+        app.key_event(KeyCode::Enter, true, false);
+        let form = app
+            .save_editor_form
+            .as_ref()
+            .unwrap_or_else(|| panic!("строка «{label}» должна открывать форму"));
+        assert_eq!(form.label, label.trim(), "заголовок формы для «{label}»");
+        assert!(app.save_editor_open, "форма не закрывает экран памяти");
+        app.key_event(KeyCode::Escape, true, false);
+        assert!(app.save_editor_form.is_none());
+    }
+}
+
+/// Формы имени, денег и байтовых полей пишут в живой блок командира в памяти
+/// эмулятора, а соседние байты не затрагиваются.
+#[test]
+fn alt_e_form_edits_fields_in_live_commander_memory() {
+    use crate::world::{commander_cash_tenths, set_commander_cash_tenths};
+
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.intro_seen = false;
+    let p = save_layout_kladov().pilot_name as usize;
+    app.machine.mem[p..p + 11].copy_from_slice(b"JAMESON   X");
+    app.machine.mem[p + 0x0B] = 7; // Legal Status
+    set_commander_cash_tenths(&mut app.machine.mem, p, 500);
+    app.machine.mem[p + 0x16] = 0x5A; // Market Seed
+    app.machine.mem[p + 0x2E] = 70; // 7.0 LY
+    app.machine.mem[p + 0x2F] = 4; // Missiles
+    app.save_editor_open = true;
+
+    // Имя: только A-Z и пробел, максимум 10 символов, байт 0x0A остаётся 0.
+    select_alt_e_row(&mut app, "Pilot Name");
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("JAMESON")
+    );
+    clear_form_input(&mut app);
+    press_keys(
+        &mut app,
+        &[
+            KeyCode::KeyS,
+            KeyCode::KeyI,
+            KeyCode::KeyR,
+            KeyCode::Digit9,
+            KeyCode::Space,
+            KeyCode::KeyA,
+            KeyCode::KeyB,
+            KeyCode::KeyC,
+            KeyCode::KeyD,
+            KeyCode::KeyE,
+            KeyCode::KeyF,
+            KeyCode::KeyG,
+            KeyCode::KeyH,
+        ],
+    );
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(app.save_editor_form.is_none());
+    assert_eq!(&app.machine.mem[p..p + 10], b"SIR ABCDEF");
+    assert_eq!(
+        app.machine.mem[p + 0x0A], b'X',
+        "байт 0x0A (терминатор) не должен меняться формой имени"
+    );
+    assert_eq!(app.machine.mem[p + 0x0B], 7, "Legal Status не должен меняться");
+
+    // Деньги: ввод в десятых кредита, как в старом поле `CASH 0.1Cr`.
+    select_alt_e_row(&mut app, "Credits");
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("500")
+    );
+    clear_form_input(&mut app);
+    press_keys(&mut app, &[KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit5, KeyCode::Digit0, KeyCode::Digit5, KeyCode::Digit0]);
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(commander_cash_tenths(&app.machine.mem, p), 125050);
+    assert_eq!(app.machine.mem[p + 0x16], 0x5A, "Market Seed не должен меняться");
+    let rows = crate::ui::saves::details_rows(native::commander_block(
+        &app.machine,
+        save_layout_kladov(),
+    ));
+    assert!(rows.contains(&("Credits".to_string(), "12505.0".to_string())));
+
+    // Байтовые поля (Fuel в 0.1 LY, Missiles с ограничением 0..255, Legal, Free Cargo, Front Slot).
+    let byte_cases: [(&str, usize, &[KeyCode], u8); 6] = [
+        ("Fuel", 0x2E, &[KeyCode::Digit4, KeyCode::Digit5], 45),
+        ("Missiles", 0x2F, &[KeyCode::Digit9, KeyCode::Digit9, KeyCode::Digit9], 255),
+        ("Legal Status", 0x0B, &[KeyCode::Digit3], 3),
+        ("Free Cargo", 0x28, &[KeyCode::Digit2, KeyCode::Digit0], 20),
+        ("  Front Slot", 0x29, &[KeyCode::Digit1, KeyCode::Digit5], 15),
+        ("Rating2 Raw", 0x0E, &[KeyCode::Digit6, KeyCode::Digit4], 64),
+    ];
+    for (label, off, keys, expected) in byte_cases {
+        select_alt_e_row(&mut app, label);
+        app.key_event(KeyCode::Enter, true, false);
+        assert!(app.save_editor_form.is_some(), "форма для «{label}»");
+        clear_form_input(&mut app);
+        press_keys(&mut app, keys);
+        app.key_event(KeyCode::Enter, true, false);
+        assert_eq!(app.machine.mem[p + off], expected, "байт по смещению {off:#x}");
+        assert!(app.save_editor_form.is_none());
+        assert!(app.save_editor_open);
+    }
+    assert_eq!(
+        &app.machine.mem[p..p + 10],
+        b"SIR ABCDEF",
+        "другие поля формы не перезаписывают имя"
+    );
+}
+
+/// Очки рейтинга пишут только `0x0C..0x0D`; флаги войны, стадия ранга и сырой
+/// `0x0E` редактируются раздельно. Esc отменяет ввод.
+#[test]
+fn alt_e_form_edits_rating_points_and_rating2_fields() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.intro_seen = false;
+    let p = save_layout_kladov().pilot_name as usize;
+    app.machine.mem[p + 0x0C] = 0x11;
+    app.machine.mem[p + 0x0D] = 0x02;
+    app.machine.mem[p + 0x0E] = 0x01; // бит 0 сохраняем, ранг = 0, флаги выкл.
+    app.save_editor_open = true;
+
+    // Rating Points меняет u16 LE в 0x0C..0x0D и не трогает 0x0E.
+    select_alt_e_row(&mut app, "Rating Points");
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("529")
+    );
+    clear_form_input(&mut app);
+    press_keys(&mut app, &[KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4]);
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(app.machine.mem[p + 0x0C..=p + 0x0D], 1234u16.to_le_bytes());
+    assert_eq!(app.machine.mem[p + 0x0E], 0x01);
+
+    // War Flag через переключение ArrowRight, War End через клавишу Y и пробел.
+    select_alt_e_row(&mut app, "War Flag");
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("No")
+    );
     app.key_event(KeyCode::ArrowRight, true, false);
-    assert_eq!(commander_cash_tenths(&app.machine.mem, p), 3_279_878);
     assert_eq!(
-        u16::from_le_bytes([app.machine.mem[p + 18], app.machine.mem[p + 19]]),
-        327
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("Yes")
+    );
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(app.machine.mem[p + 0x0E], 0x81, "бит 7 выставлен, остальные целы");
+
+    select_alt_e_row(&mut app, "War End");
+    app.key_event(KeyCode::Enter, true, false);
+    press_keys(&mut app, &[KeyCode::KeyY]);
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(app.machine.mem[p + 0x0E], 0xC1, "бит 6 выставлен");
+
+    select_alt_e_row(&mut app, "War End");
+    app.key_event(KeyCode::Enter, true, false);
+    app.key_event(KeyCode::Space, true, false);
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(app.machine.mem[p + 0x0E], 0x81, "пробел переключил бит 6 обратно");
+
+    // Rank Stage меняет только биты 3..1 байта 0x0E.
+    select_alt_e_row(&mut app, "Rank Stage");
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(
+        app.save_editor_form.as_ref().map(|f| f.input.as_str()),
+        Some("0")
+    );
+    clear_form_input(&mut app);
+    press_keys(&mut app, &[KeyCode::Digit9]); // допустимый ввод 0..9, при записи clamp до 7
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(app.machine.mem[p + 0x0E], 0x8F, "биты 3..1 = 7, бит 7 и бит 0 сохранены");
+
+    // Esc отменяет введённое, не меняя память; повторный Esc не закрывает список.
+    let before = app.machine.mem[p..p + 0x66].to_vec();
+    select_alt_e_row(&mut app, "Rating2 Raw");
+    app.key_event(KeyCode::Enter, true, false);
+    clear_form_input(&mut app);
+    press_keys(&mut app, &[KeyCode::Digit2, KeyCode::Digit5, KeyCode::Digit5]);
+    app.key_event(KeyCode::Escape, true, false);
+    assert!(app.save_editor_form.is_none());
+    assert!(app.save_editor_open);
+    assert_eq!(&app.machine.mem[p..p + 0x66], before.as_slice());
+
+    // Пустой ввод в числовое поле тоже не меняет память.
+    app.key_event(KeyCode::Enter, true, false);
+    clear_form_input(&mut app);
+    app.key_event(KeyCode::Enter, true, false);
+    assert_eq!(&app.machine.mem[p..p + 0x66], before.as_slice());
+}
+
+/// Пока открыта форма, она перехватывает навигацию, клики и игровые клавиши;
+/// автоповтор Enter/Esc игнорируется, а Alt+E и Backquote сбрасывают форму.
+#[test]
+fn alt_e_form_modal_behaviour_and_reset() {
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    app.machine.hd.resize(1024, 768);
+    app.machine.intro_seen = false;
+    app.save_editor_open = true;
+
+    select_alt_e_row(&mut app, "Missiles");
+    let sel_before = app.save_editor_sel;
+    app.key_event(KeyCode::Enter, true, false);
+    assert!(app.save_editor_form.is_some());
+
+    // Автоповтор Enter и Escape не закрывает форму.
+    app.key_event(KeyCode::Enter, true, true);
+    app.key_event(KeyCode::Escape, true, true);
+    assert!(app.save_editor_form.is_some(), "repeat Enter/Esc не закрывают форму");
+
+    // Стрелки, клики мыши и игровые клавиши не двигают указатель списка и не уходят в Z80.
+    app.key_event(KeyCode::ArrowDown, true, false);
+    app.key_event(KeyCode::ArrowUp, true, false);
+    assert_eq!(app.save_editor_sel, sel_before);
+    assert!(app.click_memory_details(MouseButton::Left, true));
+    assert_eq!(app.save_editor_sel, sel_before);
+
+    let before = native::commander_block(&app.machine, save_layout_kladov()).to_vec();
+    app.key_event(KeyCode::KeyE, true, false); // обычная E без Alt печатается/поглощается формой
+    app.key_event(KeyCode::Space, true, false);
+    assert!(!app.menu, "клавиши формы не открывают игровое меню");
+    assert!(
+        app.matrix.iter().all(|row| row.iter().all(|&m| !m)),
+        "клавиши не остаются в матрице ZX"
     );
     assert_eq!(
-        u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),
-        9878
+        native::commander_block(&app.machine, save_layout_kladov()),
+        before.as_slice()
     );
 
-    app.key_event(KeyCode::Enter, true, false);
-    for digit in "2500000".bytes() {
-        let key = match digit {
-            b'0' => KeyCode::Digit0,
-            b'1' => KeyCode::Digit1,
-            b'2' => KeyCode::Digit2,
-            b'3' => KeyCode::Digit3,
-            b'4' => KeyCode::Digit4,
-            b'5' => KeyCode::Digit5,
-            b'6' => KeyCode::Digit6,
-            b'7' => KeyCode::Digit7,
-            b'8' => KeyCode::Digit8,
-            _ => KeyCode::Digit9,
-        };
-        app.key_event(key, true, false);
-    }
-    app.key_event(KeyCode::Enter, true, false);
-    assert_eq!(commander_cash_tenths(&app.machine.mem, p), 2_500_000);
-    assert_eq!(
-        u16::from_le_bytes([app.machine.mem[p + 18], app.machine.mem[p + 19]]),
-        250
+    // Отрисовка формы поверх списка не падает и рисует пиксели.
+    let layout = save_layout_kladov();
+    let rows = crate::ui::saves::details_rows(native::commander_block(&app.machine, layout));
+    let header = [
+        "Name: TEST".to_string(),
+        format!("Source: Emulator Memory 0x{:04X}", layout.pilot_name),
+        "Block: 102 bytes".to_string(),
+    ];
+    crate::ui::saves::draw_memory_details(
+        &mut app.machine.hd,
+        &header,
+        &rows,
+        app.save_editor_scroll,
+        app.save_editor_sel,
     );
-    assert_eq!(
-        u16::from_le_bytes([app.machine.mem[p + 20], app.machine.mem[p + 21]]),
-        0
+    let before_pixels: Vec<u32> = app.machine.hd.pixels().to_vec();
+    let form = app.save_editor_form.as_ref().unwrap();
+    crate::ui::saves::draw_save_editor_form(
+        &mut app.machine.hd,
+        &form.label,
+        &form.input,
+        form.hint(),
     );
-    assert_eq!(app.machine.mem[p + 22], 0xA5);
-    assert_eq!(app.machine.mem[p + 23], 0x5A);
+    assert_ne!(app.machine.hd.pixels(), before_pixels.as_slice());
 
-    // Слишком большая сумма ограничивается максимумом двух ячеек.
+    // Alt+E закрывает экран памяти вместе с формой; повторное открытие чистое.
+    app.alt = true;
+    app.key_event(KeyCode::KeyE, true, false);
+    app.alt = false;
+    assert!(!app.save_editor_open);
+    assert!(app.save_editor_form.is_none());
+    app.alt = true;
+    app.key_event(KeyCode::KeyE, true, false);
+    app.alt = false;
+    assert!(app.save_editor_open);
+    assert!(app.save_editor_form.is_none());
+
+    // Backquote (передача управления эмулятору) тоже сбрасывает форму.
+    select_alt_e_row(&mut app, "Pilot Name");
     app.key_event(KeyCode::Enter, true, false);
-    for _ in 0..9 {
-        app.key_event(KeyCode::Digit9, true, false);
-    }
-    app.key_event(KeyCode::Enter, true, false);
-    assert_eq!(commander_cash_tenths(&app.machine.mem, p), MAX_CASH_TENTHS);
+    assert!(app.save_editor_form.is_some());
+    app.key_event(KeyCode::Backquote, true, false);
+    assert!(!app.save_editor_open);
+    assert!(app.save_editor_form.is_none());
+}
+
+/// `EmulatorStorage` читает и пишет прямо в живой блок commander в памяти
+/// эмулятора; пока запись не используется приложением, но доступна через `State`.
+#[test]
+fn emulator_storage_reads_and_writes_live_commander_block() {
+    use crate::commander::{EmulatorStorage, State};
+
+    let opts = test_options();
+    let mut app = App::new(boot(), &opts);
+    let base = save_layout_kladov().pilot_name as usize;
+    app.machine.mem[base..base + 10].copy_from_slice(b"JAMESON   ");
+
+    let storage = EmulatorStorage::from_mem(&mut app.machine.mem, base).unwrap();
+    let mut commander = State::new(storage);
+    assert_eq!(commander.pilot_name(), "JAMESON");
+
+    commander.as_bytes_mut()[0] = b'X';
+    assert_eq!(app.machine.mem[base], b'X');
+
+    // Неверный размер блока и выход за границы памяти отвергаются.
+    assert!(EmulatorStorage::from_slice(&mut [0u8; 101]).is_err());
+    let near_end = app.machine.mem.len() - 10;
+    assert!(EmulatorStorage::from_mem(&mut app.machine.mem, near_end).is_err());
 }
 
 /// На заставке в меню паузы доступна только загрузка: сохранение отключено.

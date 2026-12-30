@@ -145,6 +145,24 @@ struct MissionCompletePrompt {
     dismiss_requested: bool,
 }
 
+/// Форма редактирования выбранного параметра на экране Alt+E.
+#[derive(Clone, Debug)]
+struct SaveEditorForm {
+    label: String,
+    input: String,
+    kind: SaveEditorFieldKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SaveEditorFieldKind {
+    Name,
+    CreditsTenths,
+    Byte { offset: usize },
+    RatingPoints,
+    RankStage,
+    Flag { mask: u8 },
+}
+
 /// Фаза короткого сеанса 3-й миссии. Логика и запись флагов остаются в Z80;
 /// нативный слой только показывает свои экраны и подставляет клавишу.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,25 +512,15 @@ struct App<'a> {
     /// Что показывать под миниатюрой в отладочной полосе. По умолчанию —
     /// сокращённая сводка; дамп всех байтов включается второй кнопкой.
     debug_view: DebugView,
-    /// Открыт ли полноэкранный редактор сейва.
+    /// Emulator-memory commander view (Alt+E).
     save_editor_open: bool,
-    /// Выбранное поле в редакторе сейва (0..6): 0=NAME,1=CASH,2=FUEL,3=MISSILES,4=LEGAL,5=BAY,6=FRONT.
+    /// Selected row in the commander memory view.
     save_editor_sel: usize,
-    /// Режим ввода числа в редакторе.
-    save_editor_editing: bool,
-    /// Буфер ввода числа.
-    save_editor_input: String,
-    /// Режим ввода имени.
-    save_editor_name_editing: bool,
-    /// Буфер ввода имени.
-    save_editor_name_input: String,
-    /// Курсор в HEX-редакторе (индекс байта).
-    save_editor_hex_cursor: usize,
-    /// Режим ввода HEX-байта (2 символа).
-    save_editor_hex_editing: bool,
-    /// Буфер ввода HEX.
-    save_editor_hex_input: String,
-    /// Позиция указателя в координатах окна — для кнопок отладочной полосы.
+    /// Scroll offset for the commander memory view.
+    save_editor_scroll: usize,
+    /// Открытая форма редактирования выбранной строки экрана Alt+E.
+    save_editor_form: Option<SaveEditorForm>,
+    /// Mouse position in window coordinates (debug panel / UI hit-tests).
     cursor_x: f64,
     cursor_y: f64,
     /// Видимость системного курсора. В полноэкранном режиме он прячется через
@@ -631,13 +639,8 @@ impl<'a> App<'a> {
             debug_view: DebugView::default(),
             save_editor_open: false,
             save_editor_sel: 0,
-            save_editor_editing: false,
-            save_editor_input: String::new(),
-            save_editor_name_editing: false,
-            save_editor_name_input: String::new(),
-            save_editor_hex_cursor: 0,
-            save_editor_hex_editing: false,
-            save_editor_hex_input: String::new(),
+            save_editor_scroll: 0,
+            save_editor_form: None,
             cursor_x: 0.0,
             cursor_y: 0.0,
             cursor_visible: true,

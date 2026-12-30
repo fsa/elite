@@ -15,7 +15,7 @@
 | [chart.md](game-integration/chart.md) | Нативная карта галактики: масштабы `I`/`O`, управление, курсор, поиск планеты |
 | [inventory.md](game-integration/inventory.md) | Нативный инвентарь (`Enter`/`F5`) |
 | [missions.md](game-integration/missions.md) | Миссии и состояние игры: первая и третья миссии, `Missions`/`MissionInfo`, рыночный сеанс |
-| [saves.md](game-integration/saves.md) | Сохранения и загрузка: экраны `SAVE`/`LOAD`, заглушка `LOADING`, редактор сейва |
+| [saves.md](game-integration/saves.md) | Сохранения и загрузка: экраны `SAVE`/`LOAD`, заглушка `LOADING`, экран памяти commander (`Alt+E`) |
 | [flight.md](game-integration/flight.md) | Полёт и переходы: вылет, стыковка, гиперпереход, снимки и интерполяция, гибель, отсчёт и анимации |
 | [cockpit.md](game-integration/cockpit.md) | Приборы кокпита: лазеры и прицел, индикатор опасности, радар, компас |
 | [audio.md](game-integration/audio.md) | Звук: протокол General Sound, сэмплы, фильтр бипера |

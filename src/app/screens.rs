@@ -263,12 +263,9 @@ impl App<'_> {
         self.input_char = None;
         self.loading = false;
         self.save_editor_open = false;
-        self.save_editor_editing = false;
-        self.save_editor_input.clear();
-        self.save_editor_name_editing = false;
-        self.save_editor_name_input.clear();
-        self.save_editor_hex_editing = false;
-        self.save_editor_hex_input.clear();
+        self.save_editor_sel = 0;
+        self.save_editor_scroll = 0;
+        self.save_editor_form = None;
     }
 
     /// Кнопка `` ` `` переключает нативный экран и экран эмулятора. Из

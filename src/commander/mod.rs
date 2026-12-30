@@ -9,9 +9,8 @@ mod rating;
 mod rank;
 mod tenths;
 
-pub use storage::MemoryStorage;
 #[allow(unused_imports)]
-pub use storage::Storage;
+pub use storage::{EmulatorStorage, MemoryStorage, Storage};
 pub use state::State;
 pub use commodity::Commodity;
 pub use equipment::Equipment;

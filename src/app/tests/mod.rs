@@ -30,8 +30,7 @@ use crate::ui::present::{
     save_editor_button_at, save_editor_button_rect,
 };
 use crate::world::{
-    MAX_CASH_TENTHS, commander_cash_tenths, current_planet_color, save_layout_kladov,
-    scene_markers,
+    commander_cash_tenths, current_planet_color, save_layout_kladov, scene_markers,
 };
 
 // Тематические подмодули (см. план разбиения крупных тестовых файлов).

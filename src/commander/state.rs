@@ -282,6 +282,13 @@ impl<S: Storage> State<S> {
     pub fn as_bytes(&self) -> &[u8; SAVE_SIZE] {
         self.data()
     }
+
+    /// Изменяемый доступ к блоку через [`Storage`]: запись сразу попадает
+    /// в хранилище (в том числе в память эмулятора для [`super::EmulatorStorage`]).
+    #[allow(dead_code)]
+    pub fn as_bytes_mut(&mut self) -> &mut [u8; SAVE_SIZE] {
+        self.storage.as_bytes_mut()
+    }
 }
 
 // Пересчёт единиц оборудование по данным

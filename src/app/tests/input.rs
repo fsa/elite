@@ -896,10 +896,9 @@ fn backquote_leaves_pause_menu_and_save_editor() {
     assert!(!app.menu, "Backquote не закрыл меню");
 
     app.save_editor_open = true;
-    app.save_editor_editing = true;
+    app.save_editor_sel = 3;
     app.key_event(KeyCode::Backquote, true, false);
     assert!(!app.save_editor_open, "Backquote не закрыл редактор");
-    assert!(!app.save_editor_editing, "редактор остался в режиме ввода");
 
     app.docked.show();
     assert!(app.docked.is_active());

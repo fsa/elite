@@ -18,6 +18,7 @@ use crate::display;
 use crate::flight;
 use crate::state::Screen;
 use crate::ui::present::{SRC_H, SRC_W, debug_button_at, save_editor_button_at};
+use crate::{native, world};
 
 /// Через сколько времени без движения мыши прячем курсор в полном экране.
 const CURSOR_IDLE: Duration = Duration::from_secs(3);
@@ -81,6 +82,39 @@ impl App<'_> {
             cockpit::CompassView::Pointer => cockpit::CompassView::Bodies,
             cockpit::CompassView::Bodies => cockpit::CompassView::Pointer,
         };
+        true
+    }
+
+    /// Клик по экрану памяти командира (Alt+E): ЛКМ перемещает указатель
+    /// на строку под курсором. Пока открыта форма редактирования, клики по списку
+    /// поглощаются без смены выбора. Возвращает `true`, если экран поглотил клик.
+    pub(super) fn click_memory_details(&mut self, button: MouseButton, pressed: bool) -> bool {
+        if !self.save_editor_open {
+            return false;
+        }
+        if self.save_editor_form.is_some() {
+            return true;
+        }
+        if button == MouseButton::Left && pressed {
+            let offset = if self.debug_panel {
+                display::DEBUG_W as f64
+            } else {
+                0.0
+            };
+            let layout = world::save_layout_kladov();
+            let save = native::commander_block(&self.machine, layout);
+            let rows = crate::ui::saves::details_rows(save);
+            if let Some(row) = crate::ui::saves::memory_details_row_at(
+                &self.machine.hd,
+                (self.cursor_x - offset).round() as i32,
+                self.cursor_y.round() as i32,
+                self.save_editor_scroll,
+                rows.len(),
+            ) {
+                self.save_editor_sel = row;
+                self.save_editor_ensure_visible(rows.len());
+            }
+        }
         true
     }
 
@@ -274,15 +308,14 @@ impl ApplicationHandler for App<'_> {
                     {
                         self.save_editor_open = true;
                         self.save_editor_sel = 0;
-                        self.save_editor_editing = false;
-                        self.save_editor_input.clear();
-                        self.save_editor_name_editing = false;
-                        self.save_editor_name_input.clear();
-                        self.save_editor_hex_cursor = 0;
-                        self.save_editor_hex_editing = false;
-                        self.save_editor_hex_input.clear();
+                        self.save_editor_scroll = 0;
+                        self.save_editor_form = None;
                         return;
                     }
+                }
+                // Экран памяти командира: клик по строке перемещает указатель.
+                if self.click_memory_details(button, pressed) {
+                    return;
                 }
                 // Во время анимации карта, закупка и радар недоступны: вид
                 // принудительно передний, любые игровые клики поглощаются.

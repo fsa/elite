@@ -16,7 +16,8 @@ use crate::state::Screen;
 use crate::storage;
 use crate::ui::menu::{draw_pause_controls_overlay, draw_pause_menu};
 use crate::ui::saves::{
-    draw_load_list, draw_pilot_list, draw_save_choice, draw_save_details, draw_save_prompt,
+    draw_load_list, draw_memory_details, draw_pilot_list, draw_save_choice, draw_save_details,
+    draw_save_editor_form, draw_save_prompt,
 };
 use crate::ui::present::{blit_zx_frame, draw_debug_panel};
 use crate::{native, world};
@@ -292,6 +293,7 @@ impl App<'_> {
         }
         self.close_intro_screens();
         self.save_editor_open = false;
+        self.save_editor_form = None;
     }
 
     /// Один кадр: ввод, эмуляция, звук, отрисовка и показ.
@@ -971,6 +973,34 @@ impl App<'_> {
             }
         }
 
+        // Экран Alt+E: живые данные блока командира из памяти эмулятора,
+        // оформленные как детали сохранения с подвижным указателем.
+        if self.save_editor_open {
+            let layout = world::save_layout_kladov();
+            let save = native::commander_block(&self.machine, layout);
+            let rows = crate::ui::saves::details_rows(save);
+            let header = [
+                format!("Name: {}", storage::name_from_block(save)),
+                format!("Source: Emulator Memory 0x{:04X}", layout.pilot_name),
+                format!("Block: {} bytes", layout.commander_len),
+            ];
+            draw_memory_details(
+                &mut self.machine.hd,
+                &header,
+                &rows,
+                self.save_editor_scroll,
+                self.save_editor_sel,
+            );
+            if let Some(form) = &self.save_editor_form {
+                draw_save_editor_form(
+                    &mut self.machine.hd,
+                    &form.label,
+                    &form.input,
+                    form.hint(),
+                );
+            }
+        }
+
         // Диалоги 3-й миссии original: вопрос и Jammer — фиолетовый/красный,
         // завершение — синий. Логика и флаги остаются в Z80.
         if let Some(prompt) = self.mission3_prompt {
@@ -1065,22 +1095,6 @@ impl App<'_> {
             let save = native::commander_block(&self.machine, layout);
             // Кнопка редактора — только в игре: `intro_seen` взведён на заставке.
             draw_debug_panel(src, &mut out, ow, oh, save, self.debug_view, !self.machine.intro_seen);
-        }
-        if self.save_editor_open {
-            let layout = world::save_layout_kladov();
-            let save = native::commander_block(&self.machine, layout);
-            crate::ui::present::draw_save_editor_fullscreen(
-                &mut out,
-                ow,
-                oh,
-                save,
-                self.save_editor_sel,
-                self.save_editor_editing,
-                &self.save_editor_input,
-                self.save_editor_name_editing,
-                &self.save_editor_name_input,
-                &self.state.missions,
-            );
         }
         window.pre_present_notify();
         let _ = out.present();

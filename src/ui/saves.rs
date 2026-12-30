@@ -1,4 +1,4 @@
-﻿//! Полноэкранные экраны сохранения и загрузки командира.
+//! Полноэкранные экраны сохранения и загрузки командира.
 //!
 //! Оформление повторяет нативные страницы игры: чёрный фон, тонкая рамка,
 //! двухцветный заголовок, голубые подписи и подсветка выбранной строки.
@@ -550,6 +550,17 @@ pub(crate) fn details_rows(data: &[u8]) -> Vec<(String, String)> {
         "Rating Bytes".to_string(),
         hex_bytes(&commander.rating_data()),
     ));
+    let rating2 = commander.rating_data()[2];
+    rows.push((
+        "War Flag".to_string(),
+        yes_no(rating2 & 0x80 != 0).to_string(),
+    ));
+    rows.push((
+        "War End".to_string(),
+        yes_no(rating2 & 0x40 != 0).to_string(),
+    ));
+    rows.push(("Rank Stage".to_string(), ((rating2 >> 1) & 0x07).to_string()));
+    rows.push(("Rating2 Raw".to_string(), rating2.to_string()));
     rows.push((
         "Rank".to_string(),
         commander.rank().unwrap_or_else(|| "None".to_string()),
@@ -586,6 +597,18 @@ pub(crate) fn details_rows(data: &[u8]) -> Vec<(String, String)> {
         for laser in lasers {
             rows.push((format!("  {laser}"), String::new()));
         }
+    }
+    use crate::commander::LaserPosition;
+    for (label, position) in [
+        ("  Front Slot", LaserPosition::Front),
+        ("  Rear Slot", LaserPosition::Rear),
+        ("  Left Slot", LaserPosition::Left),
+        ("  Right Slot", LaserPosition::Right),
+    ] {
+        rows.push((
+            label.to_string(),
+            commander.laser_value(position).to_string(),
+        ));
     }
 
     rows.push((
@@ -680,49 +703,176 @@ fn details_capacity(frame: &Frame, c: i32) -> usize {
     (available / c).max(1) as usize
 }
 
-/// Полноэкранные детали выбранного сохранения: шапка с метаданными и
-/// прокручиваемый список всех параметров, которые умеет разбирать `commander`.
+/// Сколько строк списка параметров помещается в области деталей.
+pub(crate) fn memory_details_capacity(frame: &Frame) -> usize {
+    details_capacity(frame, cell(frame))
+}
+
+/// Индекс строки (с учётом прокрутки) в точке окна HD-слоя.
+/// Возвращает `None`, если точка вне списка.
+pub(crate) fn memory_details_row_at(
+    frame: &Frame,
+    x: i32,
+    y: i32,
+    scroll: usize,
+    total: usize,
+) -> Option<usize> {
+    let c = cell(frame);
+    let x0 = border(c) + c;
+    let first_row = row_y(x0, c, 5);
+    let capacity = details_capacity(frame, c);
+    if total == 0 || capacity == 0 {
+        return None;
+    }
+    let left = x0 - c / 2;
+    let right = frame.width as i32 - border(c);
+    if x < left || x >= right || y < first_row {
+        return None;
+    }
+    let idx = ((y - first_row) / c) as usize;
+    if idx >= capacity {
+        return None;
+    }
+    let row = scroll + idx;
+    (row < total).then_some(row)
+}
+
 pub(crate) fn draw_save_details(frame: &mut Frame, details: &DetailsState) {
+    let header = [
+        format!("Name: {}", truncate(&details.entry.name, crate::storage::NAME_LEN)),
+        format!(
+            "Comment: {}",
+            truncate(&details.entry.comment, crate::storage::COMMENT_LEN)
+        ),
+        format!("Saved: {}", crate::storage::format_local_short(details.entry.saved_at)),
+    ];
+    draw_details_view(
+        frame,
+        &header,
+        &details.rows,
+        details.scroll,
+        None,
+        "DETAILS",
+        "Up/Down/PgUp/PgDn: Scroll",
+        "Esc: Back",
+    );
+}
+
+/// Экран памяти командира: те же строки, что в деталях сохранения, с подвижным
+/// указателем. Enter по редактируемой строке открывает форму редактирования.
+pub(crate) fn draw_memory_details(
+    frame: &mut Frame,
+    header: &[String; 3],
+    rows: &[(String, String)],
+    scroll: usize,
+    selected: usize,
+) {
+    draw_details_view(
+        frame,
+        header,
+        rows,
+        scroll,
+        Some(selected),
+        "COMMANDER MEMORY",
+        "Up/Down/PgUp/PgDn: Move  Enter: Edit",
+        "Alt+E/Esc: Close",
+    );
+}
+
+/// Модальная форма редактирования параметра поверх списка на экране Alt+E.
+/// Фон со списком и выбранной строкой остаётся виден вокруг окна формы.
+pub(crate) fn draw_save_editor_form(
+    frame: &mut Frame,
+    label: &str,
+    input: &str,
+    hint: &str,
+) {
     let c = cell(frame);
     let scale = (c / 8).max(1) as usize;
-    let cols = columns(frame, c);
-    let x = draw_base(frame, c, "DETAILS");
-    let entry = &details.entry;
+    let b = border(c);
+    let bu = b as usize;
+    let box_w = (44 * c).min((frame.width as i32 - 4 * b).max(c));
+    let box_h = 10 * c;
+    let bx = ((frame.width as i32 - box_w) / 2).max(0);
+    let by = ((frame.height as i32 - box_h) / 2).max(0);
 
+    frame.fill_rect(bx, by, box_w as usize, box_h as usize, BG);
+    frame.fill_rect(bx, by, box_w as usize, bu, FRAME);
+    frame.fill_rect(bx, by + box_h - b, box_w as usize, bu, FRAME);
+    frame.fill_rect(bx, by, bu, box_h as usize, FRAME);
+    frame.fill_rect(bx + box_w - b, by, bu, box_h as usize, FRAME);
+
+    let x = bx + b + c / 2;
+    let max_chars = ((box_w - 2 * b - c) / c).max(1) as usize;
+    let title_y = by + b + c / 2;
+    draw_two_tone(frame, x, title_y, "Edit Parameter", FRAME, LABEL, c);
+
+    let label_y = row_y(title_y, c, 2);
+    frame.draw_text(ZX_FONT, x, label_y, &truncate(label, max_chars), LABEL, scale);
+
+    let input_y = row_y(title_y, c, 3);
+    frame.fill_rect(
+        x - c / 4,
+        input_y,
+        (box_w - 2 * b - c / 2).max(0) as usize,
+        c as usize,
+        SELECT_BG,
+    );
+    let shown = format!("{input}_");
     frame.draw_text(
         ZX_FONT,
         x,
-        row_y(x, c, 2),
-        &format!("Name: {}", truncate(&entry.name, crate::storage::NAME_LEN)),
+        input_y,
+        &truncate(&shown, max_chars),
         WHITE,
         scale,
     );
+
+    let hint_y = row_y(title_y, c, 5);
+    frame.draw_text(ZX_FONT, x, hint_y, &truncate(hint, max_chars), GREY, scale);
+
+    let footer_y = by + box_h - b - 2 * c;
     frame.draw_text(
         ZX_FONT,
         x,
-        row_y(x, c, 3),
-        &format!(
-            "Comment: {}",
-            truncate(&entry.comment, crate::storage::COMMENT_LEN)
-        ),
-        FRAME,
+        footer_y,
+        &truncate("Enter: Apply  Esc: Cancel", max_chars),
+        GREY,
         scale,
     );
-    frame.draw_text(
-        ZX_FONT,
-        x,
-        row_y(x, c, 4),
-        &format!("Saved: {}", crate::storage::format_local_short(entry.saved_at)),
-        FRAME,
-        scale,
-    );
+}
+
+fn draw_details_view(
+    frame: &mut Frame,
+    header: &[String; 3],
+    rows: &[(String, String)],
+    scroll: usize,
+    selected: Option<usize>,
+    title: &str,
+    footer1: &str,
+    footer2: &str,
+) {
+    let c = cell(frame);
+    let scale = (c / 8).max(1) as usize;
+    let cols = columns(frame, c);
+    let x = draw_base(frame, c, title);
+
+    for (i, line) in header.iter().enumerate() {
+        frame.draw_text(
+            ZX_FONT,
+            x,
+            row_y(x, c, 2 + i),
+            line,
+            if i == 0 { WHITE } else { FRAME },
+            scale,
+        );
+    }
 
     let capacity = details_capacity(frame, c);
-    let total = details.rows.len();
+    let total = rows.len();
     let max_scroll = total.saturating_sub(capacity);
-    let scroll = details.scroll.min(max_scroll);
-    let label_width = details
-        .rows
+    let scroll = scroll.min(max_scroll);
+    let label_width = rows
         .iter()
         .map(|(label, _)| label.chars().count())
         .max()
@@ -736,52 +886,45 @@ pub(crate) fn draw_save_details(frame: &mut Frame, details: &DetailsState) {
         frame.draw_text(ZX_FONT, x, first_row, "NO DATA", GREY, scale);
     }
     for i in 0..capacity {
-        let Some((label, value)) = details.rows.get(scroll + i) else {
+        let row = scroll + i;
+        let Some((label, value)) = rows.get(row) else {
             break;
         };
         let y = row_y(first_row, c, i);
+        let selected_row = selected == Some(row);
+        if selected_row {
+            let b = border(c);
+            frame.fill_rect(
+                x - c / 2,
+                y,
+                (frame.width as i32 - 2 * b - c).max(0) as usize,
+                c as usize,
+                SELECT_BG,
+            );
+        }
         frame.draw_text(
             ZX_FONT,
             x,
             y,
             &format!("{label:<label_width$}"),
-            LABEL,
+            if selected_row { WHITE } else { LABEL },
             scale,
         );
-        frame.draw_text(
-            ZX_FONT,
-            value_x,
-            y,
-            &truncate(value, value_cols),
-            WHITE,
-            scale,
-        );
+        frame.draw_text(ZX_FONT, value_x, y, &truncate(value, value_cols), WHITE, scale);
     }
 
     let footer_y = frame.height as i32 - border(c) - 3 * c;
-    frame.draw_text(
-        ZX_FONT,
-        x,
-        footer_y,
-        "Up/Down/PgUp/PgDn: Scroll",
-        GREY,
-        scale,
-    );
-    frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), "Esc: Back", GREY, scale);
+    frame.draw_text(ZX_FONT, x, footer_y, footer1, GREY, scale);
+    frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 1), footer2, GREY, scale);
     let last = (scroll + capacity).min(total);
     let position = if total == 0 {
         "0 / 0".to_string()
+    } else if let Some(sel) = selected {
+        format!("Row {} / {}", (sel + 1).min(total), total)
     } else {
         format!("{}-{} of {}", scroll + 1, last, total)
     };
-    frame.draw_text(
-        ZX_FONT,
-        x,
-        row_y(footer_y, c, 2),
-        &position,
-        LABEL,
-        scale,
-    );
+    frame.draw_text(ZX_FONT, x, row_y(footer_y, c, 2), &position, LABEL, scale);
 }
 
 /// Выбор слота для сохранения: первая строка создаёт новый, остальные можно

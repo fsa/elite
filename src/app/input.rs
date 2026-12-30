@@ -3,7 +3,9 @@
 use winit::keyboard::KeyCode;
 use winit::window::Fullscreen;
 
-use super::{App, SPEED_MULTIPLIER_MAX, SPEED_MULTIPLIER_MIN};
+use super::{
+    App, SaveEditorFieldKind, SaveEditorForm, SPEED_MULTIPLIER_MAX, SPEED_MULTIPLIER_MIN,
+};
 use crate::flight;
 use crate::galaxy;
 use crate::hdmap;
@@ -14,6 +16,66 @@ use crate::keys::{
 use crate::native;
 use crate::storage;
 use crate::world;
+
+/// Печатный символ для формы редактирования (буквы латиницы, цифры, пробел).
+fn key_to_char(code: KeyCode) -> Option<char> {
+    use KeyCode::*;
+    Some(match code {
+        KeyA => 'a',
+        KeyB => 'b',
+        KeyC => 'c',
+        KeyD => 'd',
+        KeyE => 'e',
+        KeyF => 'f',
+        KeyG => 'g',
+        KeyH => 'h',
+        KeyI => 'i',
+        KeyJ => 'j',
+        KeyK => 'k',
+        KeyL => 'l',
+        KeyM => 'm',
+        KeyN => 'n',
+        KeyO => 'o',
+        KeyP => 'p',
+        KeyQ => 'q',
+        KeyR => 'r',
+        KeyS => 's',
+        KeyT => 't',
+        KeyU => 'u',
+        KeyV => 'v',
+        KeyW => 'w',
+        KeyX => 'x',
+        KeyY => 'y',
+        KeyZ => 'z',
+        Digit0 | Numpad0 => '0',
+        Digit1 | Numpad1 => '1',
+        Digit2 | Numpad2 => '2',
+        Digit3 | Numpad3 => '3',
+        Digit4 | Numpad4 => '4',
+        Digit5 | Numpad5 => '5',
+        Digit6 | Numpad6 => '6',
+        Digit7 | Numpad7 => '7',
+        Digit8 | Numpad8 => '8',
+        Digit9 | Numpad9 => '9',
+        Space => ' ',
+        _ => return None,
+    })
+}
+
+impl SaveEditorForm {
+    /// Подсказка под полем ввода: единицы измерения и допустимый диапазон.
+    pub(super) fn hint(&self) -> &'static str {
+        match self.kind {
+            SaveEditorFieldKind::Name => "Letters A-Z And Space (Max 10)",
+            SaveEditorFieldKind::CreditsTenths => "Unit: 0.1 Cr, Max 655359999",
+            SaveEditorFieldKind::Byte { offset: 0x2E } => "Unit: 0.1 LY, Range 0..255",
+            SaveEditorFieldKind::Byte { .. } => "Range: 0..255",
+            SaveEditorFieldKind::RatingPoints => "Range: 0..65535 (PilotRating0..1)",
+            SaveEditorFieldKind::RankStage => "Range: 0..7 (Bits 1..3)",
+            SaveEditorFieldKind::Flag { .. } => "Yes/No (Left/Right/Space: Toggle)",
+        }
+    }
+}
 
 impl App<'_> {
     /// Нажатие `F1`-`F9`: отдать игре соответствующую оригинальную клавишу
@@ -250,264 +312,285 @@ impl App<'_> {
         true
     }
 
-    fn apply_save_editor_name(&mut self) {
+    /// Число строк в списке параметров живого блока командира.
+    fn save_editor_rows_len(&self) -> usize {
         let layout = world::save_layout_kladov();
-        let base = layout.pilot_name as usize;
-        let name = self.save_editor_name_input.trim_end();
-        let bytes = name.as_bytes();
-        for i in 0..10 {
-            if base + i >= self.machine.mem.len() {
-                break;
-            }
-            let b = if i < bytes.len() { bytes[i] } else { b' ' };
-            self.machine.mem[base + i] = b;
-        }
-        // byte 10 (11th) must remain unchanged (null)
+        let save = native::commander_block(&self.machine, layout);
+        crate::ui::saves::details_rows(save).len()
     }
 
-    fn apply_save_editor_input(&mut self) {
-        if self.save_editor_input.is_empty() {
+    fn save_editor_rows(&self) -> Vec<(String, String)> {
+        let layout = world::save_layout_kladov();
+        let save = native::commander_block(&self.machine, layout);
+        crate::ui::saves::details_rows(save)
+    }
+
+    /// Сколько строк помещается на экране при текущем размере HD-слоя.
+    fn save_editor_page_size(&self) -> usize {
+        crate::ui::saves::memory_details_capacity(&self.machine.hd).max(1)
+    }
+
+    /// Удерживает выбранную строку в видимой области и ограничивает прокрутку.
+    pub(super) fn save_editor_ensure_visible(&mut self, total: usize) {
+        let capacity = self.save_editor_page_size();
+        let max_scroll = total.saturating_sub(capacity);
+        self.save_editor_scroll = self.save_editor_scroll.min(max_scroll);
+        if total == 0 {
+            self.save_editor_sel = 0;
+            self.save_editor_scroll = 0;
             return;
         }
+        self.save_editor_sel = self.save_editor_sel.min(total - 1);
+        if self.save_editor_sel < self.save_editor_scroll {
+            self.save_editor_scroll = self.save_editor_sel;
+        } else if self.save_editor_sel >= self.save_editor_scroll + capacity {
+            self.save_editor_scroll = self.save_editor_sel + 1 - capacity;
+        }
+    }
+
+    /// Тип редактируемого поля и начальное значение ввода для строки списка.
+    /// Поля без формы (разделы, производные подписи и прочие параметры) возвращают `None`.
+    fn save_editor_field_for_row(&self, label: &str) -> Option<(SaveEditorFieldKind, String)> {
+        use SaveEditorFieldKind::*;
         let layout = world::save_layout_kladov();
-        let base = layout.pilot_name as usize;
-        if self.save_editor_sel == 1 {
-            // Сумма целиком в десятых кредита; две ячейки денег и их
-            // нормализация — через общий доступ к блоку командира.
-            if let Ok(v) = self.save_editor_input.parse::<u32>() {
-                world::set_commander_cash_tenths(&mut self.machine.mem, base, v);
+        let block = native::commander_block(&self.machine, layout);
+        let b = |off: usize| block.get(off).copied().unwrap_or(0);
+        let r2 = b(0x0E);
+        let yes_no = |on: bool| if on { "Yes" } else { "No" }.to_string();
+        match label {
+            "Pilot Name" => Some((Name, storage::name_from_block(block))),
+            "Credits" => Some((
+                CreditsTenths,
+                world::commander_cash_tenths(block, 0).to_string(),
+            )),
+            "Legal Status" => Some((Byte { offset: 0x0B }, b(0x0B).to_string())),
+            "Rating Points" => Some((
+                RatingPoints,
+                u16::from_le_bytes([b(0x0C), b(0x0D)]).to_string(),
+            )),
+            "War Flag" => Some((Flag { mask: 0x80 }, yes_no(r2 & 0x80 != 0))),
+            "War End" => Some((Flag { mask: 0x40 }, yes_no(r2 & 0x40 != 0))),
+            "Rank Stage" => Some((RankStage, ((r2 >> 1) & 0x07).to_string())),
+            "Rating2 Raw" => Some((Byte { offset: 0x0E }, r2.to_string())),
+            "Free Cargo" => Some((Byte { offset: 0x28 }, b(0x28).to_string())),
+            "  Front Slot" => Some((Byte { offset: 0x29 }, b(0x29).to_string())),
+            "  Rear Slot" => Some((Byte { offset: 0x2A }, b(0x2A).to_string())),
+            "  Left Slot" => Some((Byte { offset: 0x2B }, b(0x2B).to_string())),
+            "  Right Slot" => Some((Byte { offset: 0x2C }, b(0x2C).to_string())),
+            "Fuel" => Some((Byte { offset: 0x2E }, b(0x2E).to_string())),
+            "Missiles" => Some((Byte { offset: 0x2F }, b(0x2F).to_string())),
+            _ => None,
+        }
+    }
+
+    fn open_save_editor_form(&mut self) {
+        let rows = self.save_editor_rows();
+        let Some((label, _)) = rows.get(self.save_editor_sel) else {
+            return;
+        };
+        let Some((kind, input)) = self.save_editor_field_for_row(label) else {
+            return;
+        };
+        self.save_editor_form = Some(SaveEditorForm {
+            label: label.trim().to_string(),
+            input,
+            kind,
+        });
+    }
+
+    /// Применяет введённое значение к живому блоку командира и закрывает форму.
+    /// Пустой или нечисловой ввод для числовых полей оставляет память без изменений.
+    fn apply_save_editor_form(&mut self) {
+        let Some(form) = self.save_editor_form.take() else {
+            return;
+        };
+        let layout = world::save_layout_kladov();
+        let block = native::commander_block_mut(&mut self.machine, layout);
+        let input = form.input.trim();
+        match form.kind {
+            SaveEditorFieldKind::Name => {
+                // Как в старом редакторе: 10 байт имени добиваются пробелами,
+                // а байт 0x0A (терминатор) не трогается.
+                let name = storage::sanitize_name(input);
+                if let Some(slot) = block.get_mut(..storage::NAME_LEN) {
+                    slot.fill(b' ');
+                    for (cell, b) in slot.iter_mut().zip(name.bytes()) {
+                        *cell = b;
+                    }
+                }
+            }
+            SaveEditorFieldKind::CreditsTenths => {
+                if let Ok(v) = input.parse::<u32>() {
+                    world::set_commander_cash_tenths(block, 0, v);
+                }
+            }
+            SaveEditorFieldKind::Byte { offset } => {
+                if let Ok(v) = input.parse::<u16>()
+                    && let Some(cell) = block.get_mut(offset)
+                {
+                    *cell = v.min(u8::MAX as u16) as u8;
+                }
+            }
+            SaveEditorFieldKind::RatingPoints => {
+                if let Ok(v) = input.parse::<u32>() {
+                    let v = v.min(u16::MAX as u32) as u16;
+                    if let Some(r) = block.get_mut(0x0C..=0x0D) {
+                        r.copy_from_slice(&v.to_le_bytes());
+                    }
+                }
+            }
+            SaveEditorFieldKind::RankStage => {
+                if let Ok(v) = input.parse::<u8>()
+                    && let Some(r2) = block.get_mut(0x0E)
+                {
+                    *r2 = (*r2 & !0x0E) | ((v.min(7) & 0x07) << 1);
+                }
+            }
+            SaveEditorFieldKind::Flag { mask } => {
+                let on = match input.to_ascii_lowercase().as_str() {
+                    "yes" | "y" | "1" | "on" => Some(true),
+                    "no" | "n" | "0" | "off" => Some(false),
+                    _ => None,
+                };
+                if let Some(on) = on
+                    && let Some(r2) = block.get_mut(0x0E)
+                {
+                    if on {
+                        *r2 |= mask;
+                    } else {
+                        *r2 &= !mask;
+                    }
+                }
             }
         }
     }
 
-    fn handle_save_editor_key(&mut self, code: KeyCode) -> bool {
+    fn push_save_editor_char(form: &mut SaveEditorForm, ch: char) {
+        match form.kind {
+            SaveEditorFieldKind::Name => {
+                if form.input.len() < storage::NAME_LEN
+                    && let Some(c) = storage::typed_name_char(ch)
+                {
+                    form.input.push(c);
+                }
+            }
+            SaveEditorFieldKind::Flag { .. } => {
+                let value = match ch.to_ascii_lowercase() {
+                    'y' | '1' => Some("Yes"),
+                    'n' | '0' => Some("No"),
+                    _ => None,
+                };
+                if let Some(s) = value {
+                    form.input = s.to_string();
+                }
+            }
+            _ => {
+                if ch.is_ascii_digit() {
+                    let max_len = match form.kind {
+                        SaveEditorFieldKind::RankStage => 1,
+                        SaveEditorFieldKind::Byte { .. } => 3,
+                        SaveEditorFieldKind::RatingPoints => 5,
+                        SaveEditorFieldKind::CreditsTenths => 9,
+                        SaveEditorFieldKind::Name | SaveEditorFieldKind::Flag { .. } => {
+                            unreachable!()
+                        }
+                    };
+                    if form.input.len() < max_len {
+                        form.input.push(ch);
+                    }
+                }
+            }
+        }
+    }
+
+    fn handle_save_editor_form_key(&mut self, code: KeyCode, repeat: bool) {
         use KeyCode::*;
-        if self.save_editor_name_editing {
-            match code {
-                Escape => {
-                    self.save_editor_name_editing = false;
-                    self.save_editor_name_input.clear();
-                    true
-                }
-                Enter => {
-                    self.apply_save_editor_name();
-                    self.save_editor_name_editing = false;
-                    self.save_editor_name_input.clear();
-                    true
-                }
-                Backspace => {
-                    self.save_editor_name_input.pop();
-                    true
-                }
-                Space => {
-                    if self.save_editor_name_input.len() < 10 {
-                        self.save_editor_name_input.push(' ');
-                    }
-                    true
-                }
-                KeyA => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('A'); } true }
-                KeyB => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('B'); } true }
-                KeyC => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('C'); } true }
-                KeyD => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('D'); } true }
-                KeyE => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('E'); } true }
-                KeyF => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('F'); } true }
-                KeyG => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('G'); } true }
-                KeyH => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('H'); } true }
-                KeyI => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('I'); } true }
-                KeyJ => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('J'); } true }
-                KeyK => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('K'); } true }
-                KeyL => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('L'); } true }
-                KeyM => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('M'); } true }
-                KeyN => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('N'); } true }
-                KeyO => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('O'); } true }
-                KeyP => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('P'); } true }
-                KeyQ => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('Q'); } true }
-                KeyR => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('R'); } true }
-                KeyS => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('S'); } true }
-                KeyT => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('T'); } true }
-                KeyU => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('U'); } true }
-                KeyV => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('V'); } true }
-                KeyW => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('W'); } true }
-                KeyX => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('X'); } true }
-                KeyY => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('Y'); } true }
-                KeyZ => { if self.save_editor_name_input.len() < 10 { self.save_editor_name_input.push('Z'); } true }
-                _ => true,
+        // Задержанное Enter/Esc не должно сразу применять форму или закрывать
+        // под ней экран памяти повторным событием автоповтора.
+        if repeat && matches!(code, Enter | Escape) {
+            return;
+        }
+        match code {
+            Escape => {
+                self.save_editor_form = None;
+                return;
             }
-        } else if self.save_editor_editing {
-            match code {
-                Escape => {
-                    self.save_editor_editing = false;
-                    self.save_editor_input.clear();
-                    return true;
-                }
-                Enter => {
-                    self.apply_save_editor_input();
-                    self.save_editor_editing = false;
-                    self.save_editor_input.clear();
-                    return true;
-                }
-                Backspace => {
-                    self.save_editor_input.pop();
-                    return true;
-                }
-                Digit0 | Numpad0 => { self.save_editor_input.push('0'); true }
-                Digit1 | Numpad1 => { self.save_editor_input.push('1'); true }
-                Digit2 | Numpad2 => { self.save_editor_input.push('2'); true }
-                Digit3 | Numpad3 => { self.save_editor_input.push('3'); true }
-                Digit4 | Numpad4 => { self.save_editor_input.push('4'); true }
-                Digit5 | Numpad5 => { self.save_editor_input.push('5'); true }
-                Digit6 | Numpad6 => { self.save_editor_input.push('6'); true }
-                Digit7 | Numpad7 => { self.save_editor_input.push('7'); true }
-                Digit8 | Numpad8 => { self.save_editor_input.push('8'); true }
-                Digit9 | Numpad9 => { self.save_editor_input.push('9'); true }
-                _ => true,
+            Enter => {
+                self.apply_save_editor_form();
+                return;
             }
-        } else {
-            if code == Escape {
-                self.save_editor_open = false;
-                return true;
+            _ => {}
+        }
+        let Some(form) = self.save_editor_form.as_mut() else {
+            return;
+        };
+        match code {
+            Backspace if matches!(form.kind, SaveEditorFieldKind::Flag { .. }) => {}
+            Backspace => {
+                form.input.pop();
             }
-            let layout = world::save_layout_kladov();
-            let base = layout.pilot_name as usize;
-            match code {
-                ArrowUp => {
-                    if self.save_editor_sel > 0 {
-                        self.save_editor_sel -= 1;
-                    }
-                    true
-                }
-                ArrowDown => {
-                    if self.save_editor_sel < 11 {
-                        self.save_editor_sel += 1;
-                    }
-                    true
-                }
-                Enter => {
-                    if self.save_editor_sel == 1 {
-                        self.save_editor_editing = true;
-                        self.save_editor_input.clear();
-                    } else if self.save_editor_sel == 0 {
-                        // start name editing
-                        self.save_editor_name_editing = true;
-                        self.save_editor_name_input = String::new();
-                        for i in 0..10 {
-                            if let Some(&b) = self.machine.mem.get(base + i) {
-                                let ch = if (0x20..=0x7F).contains(&b) { b as char } else { ' ' };
-                                self.save_editor_name_input.push(ch);
-                            }
-                        }
-                        self.save_editor_name_input = self.save_editor_name_input.trim_end().to_string();
-                    }
-                    true
-                }
-                ArrowLeft | ArrowRight => {
-                    let delta: i32 = if code == ArrowLeft { -1 } else { 1 };
-                    match self.save_editor_sel {
-                        1 => {
-                            let v = world::commander_cash_tenths(&self.machine.mem, base);
-                            let nv = (v as i64 + (delta as i64) * 10)
-                                .clamp(0, world::MAX_CASH_TENTHS as i64) as u32;
-                            world::set_commander_cash_tenths(&mut self.machine.mem, base, nv);
-                            true
-                        }
-                        2 => {
-                            let off = base + 0x2E;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        3 => {
-                            let off = base + 0x2F;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        4 => {
-                            let off = base + 0x0B;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        5 => {
-                            // RATING: очки лежат в PilotRating0..1. PilotRating2
-                            // оригинал использует отдельно и здесь не трогаем.
-                            let r0 = base + 0x0C;
-                            let r1 = base + 0x0D;
-                            if r1 < self.machine.mem.len() {
-                                let rating = u16::from_le_bytes([
-                                    self.machine.mem[r0],
-                                    self.machine.mem[r1],
-                                ]) as i64;
-                                let nv = (rating + delta as i64 * 256).clamp(0, 0xFFFF) as u16;
-                                self.machine.mem[r0..=r1].copy_from_slice(&nv.to_le_bytes());
-                            }
-                            true
-                        }
-                        6 => {
-                            let off = base + 0x0E;
-                            if off < self.machine.mem.len() {
-                                self.machine.mem[off] ^= 0x80;
-                            }
-                            true
-                        }
-                        7 => {
-                            let off = base + 0x0E;
-                            if off < self.machine.mem.len() {
-                                self.machine.mem[off] ^= 0x40;
-                            }
-                            true
-                        }
-                        8 => {
-                            let off = base + 0x0E;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off];
-                                let rank = ((v >> 1) & 0x07) as i32;
-                                let nv = (rank + delta).rem_euclid(8) as u8;
-                                self.machine.mem[off] = (v & !0x0E) | (nv << 1);
-                            }
-                            true
-                        }
-                        9 => {
-                            let off = base + 0x0E;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        10 => {
-                            let off = base + 0x28;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        11 => {
-                            let off = base + 0x29;
-                            if off < self.machine.mem.len() {
-                                let v = self.machine.mem[off] as i32;
-                                let nv = (v + delta).clamp(0, 255) as u8;
-                                self.machine.mem[off] = nv;
-                            }
-                            true
-                        }
-                        _ => false,
-                    }
-                }
-                _ => true,
+            ArrowLeft | ArrowRight | Space if matches!(form.kind, SaveEditorFieldKind::Flag { .. }) => {
+                let on = !form.input.eq_ignore_ascii_case("yes");
+                form.input = if on { "Yes" } else { "No" }.to_string();
             }
+            _ => {
+                if let Some(ch) = key_to_char(code) {
+                    Self::push_save_editor_char(form, ch);
+                }
+            }
+        }
+    }
+
+    /// Навигация по строкам экрана Alt+E. Enter по поддерживаемому полю открывает
+    /// форму редактирования, Esc при закрытой форме закрывает экран памяти.
+    fn handle_save_editor_key(&mut self, code: KeyCode, repeat: bool) {
+        use KeyCode::*;
+        if self.save_editor_form.is_some() {
+            self.handle_save_editor_form_key(code, repeat);
+            return;
+        }
+        if repeat && matches!(code, Enter | Escape) {
+            return;
+        }
+        let total = self.save_editor_rows_len();
+        match code {
+            Escape => self.save_editor_open = false,
+            ArrowUp => {
+                self.save_editor_sel = self.save_editor_sel.saturating_sub(1);
+                self.save_editor_ensure_visible(total);
+            }
+            ArrowDown => {
+                if total > 0 {
+                    self.save_editor_sel = (self.save_editor_sel + 1).min(total - 1);
+                }
+                self.save_editor_ensure_visible(total);
+            }
+            PageUp => {
+                self.save_editor_sel =
+                    self.save_editor_sel.saturating_sub(self.save_editor_page_size());
+                self.save_editor_ensure_visible(total);
+            }
+            PageDown => {
+                if total > 0 {
+                    self.save_editor_sel =
+                        (self.save_editor_sel + self.save_editor_page_size()).min(total - 1);
+                }
+                self.save_editor_ensure_visible(total);
+            }
+            Home => {
+                self.save_editor_sel = 0;
+                self.save_editor_ensure_visible(total);
+            }
+            End => {
+                if total > 0 {
+                    self.save_editor_sel = total - 1;
+                }
+                self.save_editor_ensure_visible(total);
+            }
+            Enter => {
+                self.open_save_editor_form();
+            }
+            _ => {}
         }
     }
 
@@ -1499,34 +1582,26 @@ impl App<'_> {
             self.enter_pause();
             return true;
         }
-        // Alt+E — открыть/закрыть редактор сейва (секретная комбинация). Игра на паузе, пока открыт.
+        // Alt+E — открыть/закрыть полноэкранный просмотр памяти командира.
+        // Пока открыт, Z80 не исполняется (см. `run_frame_simulation`).
         if code == KeyCode::KeyE && self.alt {
             self.release_pressed(code);
-            if repeat {
-                return true;
-            }
-            // `intro_seen` означает заставку: в интро редактор не открываем.
-            if self.machine.intro_seen {
+            if repeat || self.machine.intro_seen {
                 return true;
             }
             self.save_editor_open = !self.save_editor_open;
+            self.save_editor_form = None;
             if self.save_editor_open {
                 self.save_editor_sel = 0;
-                self.save_editor_editing = false;
-                self.save_editor_input.clear();
-                self.save_editor_name_editing = false;
-                self.save_editor_name_input.clear();
-                self.save_editor_hex_cursor = 0;
-                self.save_editor_hex_editing = false;
-                self.save_editor_hex_input.clear();
+                self.save_editor_scroll = 0;
             }
             return true;
         }
-        // Полноэкранный редактор сейва: перехватываем ввод.
-        if self.save_editor_open && !repeat {
-            if self.handle_save_editor_key(code) {
-                return true;
-            }
+        // Экран памяти командира: перехватываем весь ввод, пока он открыт.
+        if self.save_editor_open {
+            self.handle_save_editor_key(code, repeat);
+            self.release_pressed(code);
+            return true;
         }
         false
     }
